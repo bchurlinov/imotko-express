@@ -148,6 +148,9 @@ model Property {
   outreaches                    PropertyOutreach[]
   // Private listing AI cleanup: null for agency rows and rows created before it.
   aiStatus                      PropertyAiStatus?
+  // Auto-approval: moves only on content saves (AI job baseline); aiReview is the last AI review result.
+  contentUpdatedAt              DateTime?                  @db.Timestamptz(3)
+  aiReview                      Json?
   propertyReports               PropertyReport[]
 
   @@index([propertyLocationId, listingType])

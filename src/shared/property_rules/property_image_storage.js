@@ -427,6 +427,8 @@ const userCanMutateProperty = async ({ userId, userRole, propertyId }) => {
             slug: true,
             agencyId: true,
             createdBy: true,
+            // A rotation sends a PENDING listing back to review (content_stamp.js reviewAgain)
+            status: true,
             photos: true,
             propertyPlan: true,
         },

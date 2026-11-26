@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { describe, test } from "node:test"
 import { createPropertyAiProcessor } from "./processor.js"
-import { SWEEP_JOB_NAME, buildSweepWhere, runSweep, scheduleSweep } from "./sweep.js"
+import { SWEEP_JOB_NAME, buildApprovalResendWhere, buildSweepWhere, runSweep, scheduleSweep } from "./sweep.js"
 
 const NOW = new Date("2026-11-04T12:00:00Z")
 
@@ -54,6 +54,16 @@ describe("sweep", () => {
         }
     })
 
+    test("enqueues the content revision, not a later bump of updatedAt", async () => {
+        const rows = [
+            { id: "p1", updatedAt: new Date(2000), contentUpdatedAt: new Date(1000) },
+        ]
+        const enqueued = []
+        await runSweep({ findStuck: async () => rows, enqueue: async request => enqueued.push(request), now: NOW })
+
+        assert.deepEqual(enqueued, [{ propertyId: "p1", baselineUpdatedAt: 1000, orderPhotos: false }])
+    })
+
     test("one failed enqueue does not stop the rest, and the count is what was queued", async () => {
         const logger = makeLogger()
         const rows = ["p1", "p2", "p3"].map(id => ({ id, updatedAt: new Date("2026-11-04T10:00:00Z") }))
@@ -85,7 +95,9 @@ describe("sweep", () => {
             now: NOW,
             logger,
         })
-        assert.deepEqual(logger.logs, [{ level: "info", event: "property_ai_sweep_done", fields: { count: 1 } }])
+        assert.deepEqual(logger.logs, [
+            { level: "info", event: "property_ai_sweep_done", fields: { count: 1, approvals: 0 } },
+        ])
     })
 
     test("findStuck is asked for at most 50 rows", async () => {
@@ -99,6 +111,91 @@ describe("sweep", () => {
             now: NOW,
         })
         assert.deepEqual(calls, [{ where: buildSweepWhere(NOW), take: 50 }])
+    })
+
+    test("approval re-send where clause", () => {
+        assert.deepEqual(buildApprovalResendWhere(NOW), {
+            status: "PENDING",
+            aiStatus: "DONE",
+            aiReview: { path: ["decision"], equals: "approved" },
+            updatedAt: { lt: new Date("2026-11-04T11:45:00Z"), gt: new Date("2026-10-28T12:00:00Z") },
+        })
+    })
+
+    const approvable = (id, revision, reviewed = revision) => ({
+        id,
+        contentUpdatedAt: new Date(revision),
+        aiReview: { decision: "approved", contentUpdatedAt: new Date(reviewed).toISOString() },
+    })
+    const resend = async ({ rows, requestApproval, logger }) => {
+        const queries = []
+        await runSweep({
+            findStuck: async () => [],
+            enqueue: async () => {},
+            findApprovable: async query => {
+                queries.push(query)
+                return rows
+            },
+            requestApproval,
+            now: NOW,
+            logger,
+        })
+        return queries
+    }
+
+    test("re-sends each approval that never landed, with the revision in ms", async () => {
+        const logger = makeLogger()
+        const sent = []
+        const queries = await resend({
+            rows: [approvable("p1", 1000), approvable("p2", 2000)],
+            requestApproval: async request => {
+                sent.push(request)
+                return request.propertyId === "p1" ? "failed" : "approved"
+            },
+            logger,
+        })
+
+        assert.deepEqual(queries, [{ where: buildApprovalResendWhere(NOW), take: 50 }])
+        assert.deepEqual(sent, [
+            { propertyId: "p1", contentUpdatedAt: 1000 },
+            { propertyId: "p2", contentUpdatedAt: 2000 },
+        ])
+        assert.deepEqual(logger.logs.at(-1).fields, { count: 0, approvals: 1 })
+    })
+
+    test("never re-sends an approval of other content, or a row without a revision", async () => {
+        const sent = []
+        await resend({
+            rows: [
+                // Edited after the review without a new AI run (a rotated photo, an admin save).
+                approvable("p1", 5000, 1000),
+                { id: "p2", contentUpdatedAt: null, aiReview: { decision: "approved" } },
+                approvable("p3", 3000),
+            ],
+            requestApproval: async request => {
+                sent.push(request.propertyId)
+                return "approved"
+            },
+        })
+
+        assert.deepEqual(sent, ["p3"])
+    })
+
+    test("a throwing approval request does not stop the rest", async () => {
+        const logger = makeLogger()
+        const sent = []
+        await resend({
+            rows: [approvable("p1", 1000), approvable("p2", 2000)],
+            requestApproval: async ({ propertyId }) => {
+                if (propertyId === "p1") throw Object.assign(new Error("SECRET-MESSAGE"), { name: "FetchError" })
+                sent.push(propertyId)
+                return "approved"
+            },
+            logger,
+        })
+
+        assert.deepEqual(sent, ["p2"])
+        assert.equal(JSON.stringify(logger.logs).includes("SECRET-MESSAGE"), false)
     })
 
     test("scheduleSweep upserts one repeatable scheduler every 15 minutes", async () => {

@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { afterEach, beforeEach, describe, mock, test } from "node:test"
 import prisma from "#database/client.js"
 import {
+    contentBaselineMs,
     enrichStoredProperty,
     STORED_PROPERTY_SELECT,
     toFailurePatch,
@@ -71,7 +72,18 @@ describe("STORED_PROPERTY_SELECT", () => {
             name: true,
             description: true,
             updatedAt: true,
+            contentUpdatedAt: true,
+            aiStatus: true,
+            aiReview: true,
+            price: true,
+            priceUnit: true,
+            hasApproximatePrice: true,
+            inDevelopment: true,
+            country: true,
+            latitude: true,
+            longitude: true,
             clientId: true,
+            agency: { select: { status: true } },
             status: true,
             photos: true,
             district: true,
@@ -170,6 +182,13 @@ describe("toFailurePatch", () => {
     })
 })
 
+describe("contentBaselineMs", () => {
+    test("is contentUpdatedAt, or updatedAt for a row that was never stamped", () => {
+        assert.equal(contentBaselineMs({ contentUpdatedAt: new Date(1), updatedAt: new Date(2) }), 1)
+        assert.equal(contentBaselineMs({ contentUpdatedAt: null, updatedAt: new Date(2) }), 2)
+    })
+})
+
 describe("writeIfUnchanged", () => {
     const original = prisma.property.updateMany
     afterEach(() => {
@@ -184,10 +203,37 @@ describe("writeIfUnchanged", () => {
         }
 
         assert.equal(await writeIfUnchanged("p1", baseline, { slug: "x" }), true)
-        assert.deepEqual(calls, [{ where: { id: "p1", updatedAt: baseline }, data: { slug: "x" } }])
+        assert.deepEqual(calls, [
+            {
+                where: {
+                    id: "p1",
+                    OR: [
+                        { contentUpdatedAt: baseline },
+                        // A save by a writer that does not stamp contentUpdatedAt (the old web during a rollout).
+                        {
+                            updatedAt: baseline,
+                            OR: [{ contentUpdatedAt: null }, { contentUpdatedAt: { lt: baseline } }],
+                        },
+                    ],
+                },
+                data: { slug: "x", contentUpdatedAt: baseline },
+            },
+        ])
     })
 
-    test("returns false when a newer edit changed updatedAt", async () => {
+    test("a price write also requires the listing to still be PENDING", async () => {
+        const calls = []
+        prisma.property.updateMany = async args => {
+            calls.push(args)
+            return { count: 1 }
+        }
+
+        await writeIfUnchanged("p1", baseline, { price: 1 }, { pendingOnly: true })
+
+        assert.equal(calls[0].where.status, "PENDING")
+    })
+
+    test("returns false when a newer edit changed the content", async () => {
         prisma.property.updateMany = async () => ({ count: 0 })
 
         assert.equal(await writeIfUnchanged("p1", baseline, { slug: "x" }), false)

@@ -24,6 +24,7 @@ import { clientJson } from "./client_listing_response.js"
 import { accountUnavailableError } from "#middlewares/client_listings_guard.js"
 import { notifyTemplates } from "#utils/templates_revalidation.js"
 import { notifyWebProperty } from "#utils/web_revalidation.js"
+import { contentStamp } from "#shared/property_rules/content_stamp.js"
 
 export const listClientPropertiesController = async (req, res) => {
     const overview = await getClientListingsOverview(req.chatViewer.userId)
@@ -83,6 +84,7 @@ export const createClientPropertyController = async (req, res) => {
                     slug: slugifyText(body.name) || "nedviznina",
                     poi: [],
                     bumpedAt: new Date(),
+                    ...contentStamp(),
                     createdBy: userId,
                     client: { connect: { id: req.client.id } },
                     propertyLocation: { connect: { id: locationId } },
@@ -130,7 +132,7 @@ export const updateClientPropertyController = async (req, res) => {
                 where: { id: existing.id },
                 data: {
                     ...listingDataFor(body),
-                    updatedAt: new Date(),
+                    ...contentStamp(),
                     propertyLocation: { connect: { id: locationId } },
                     category: { connect: { id: categoryId } },
                     subcategory: { connect: { id: subcategoryId } },

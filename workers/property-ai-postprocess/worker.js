@@ -17,10 +17,14 @@ import {
     getPropertyAiQueue,
 } from "#services/properties/property_ai_queue.service.js"
 import { notifyTemplates } from "#utils/templates_revalidation.js"
+import { captureServerEvent } from "#shared/ai/posthog_server.js"
+import { reviewProperty, toReviewListing } from "#shared/ai/property_review.js"
+import { decideReview } from "#shared/ai/property_review_decision.js"
 import { redisErrorFields } from "../facebook-property-publication/logger.js"
 import { redisTlsOptions } from "../facebook-property-publication/redis_url.js"
 import { loadPropertyAiWorkerConfig } from "./config.js"
-import { orderPropertyPhotos } from "./photo_order.js"
+import { createWebApprover } from "./approve.js"
+import { orderPropertyPhotos, photoUrlFor } from "./photo_order.js"
 import { createPropertyAiProcessor } from "./processor.js"
 import { PROPERTY_AI_QUEUE_NAME } from "./queue_name.js"
 import { createWebRevalidator } from "./revalidate.js"
@@ -72,6 +76,12 @@ export async function startPropertyAiWorker({
             logger.error("property_ai_redis_error", redisErrorFields(error))
         })
 
+        const requestApproval = createWebApprover({
+            webUrl: config.webUrl,
+            internalSecret: config.internalSecret,
+            logger,
+        })
+
         const processor = createPropertyAiProcessor({
             loadProperty: propertyId =>
                 prisma.property.findUnique({ where: { id: propertyId }, select: STORED_PROPERTY_SELECT }),
@@ -91,6 +101,18 @@ export async function startPropertyAiWorker({
             }),
             notifyTemplates,
             enqueueFacebook: enqueueFacebookPublication,
+            review: (property, aiContext) =>
+                reviewProperty(
+                    {
+                        listing: toReviewListing(property),
+                        photoUrls: (Array.isArray(property.photos) ? property.photos : []).map(photoUrlFor).filter(Boolean),
+                    },
+                    aiContext
+                ),
+            decide: decideReview,
+            autoApproveEnabled: config.autoApproveEnabled,
+            requestApproval,
+            track: (event, properties) => captureServerEvent({ distinctId: "system", event, properties }),
             sweep: () =>
                 runSweep({
                     findStuck: ({ where, take }) =>
@@ -98,9 +120,18 @@ export async function startPropertyAiWorker({
                             where,
                             orderBy: { updatedAt: "asc" },
                             take,
-                            select: { id: true, updatedAt: true },
+                            select: { id: true, updatedAt: true, contentUpdatedAt: true },
                         }),
                     enqueue: enqueuePropertyAi,
+                    findApprovable: ({ where, take }) =>
+                        prisma.property.findMany({
+                            where,
+                            orderBy: { updatedAt: "asc" },
+                            take,
+                            select: { id: true, contentUpdatedAt: true, aiReview: true },
+                        }),
+                    // With the switch off, approvals decided earlier are not published either
+                    requestApproval: config.autoApproveEnabled ? requestApproval : undefined,
                     logger,
                 }),
             logger,
@@ -143,7 +174,7 @@ export async function startPropertyAiWorker({
             }
             throw error
         }
-        logger.info("property_ai_worker_started")
+        logger.info("property_ai_worker_started", { autoApproveEnabled: config.autoApproveEnabled })
 
         // The sweep is a safety net: failing to register it must not take the worker down
         try {

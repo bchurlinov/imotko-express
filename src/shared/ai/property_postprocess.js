@@ -1,10 +1,12 @@
-import { PropertyAiStatus } from "#generated/prisma/enums.ts"
+import { PropertyAiStatus, PropertyStatus } from "#generated/prisma/enums.ts"
 import { enrichPropertyOnCreate } from "./property_enrichment.js"
 import { enrichPrivateProperty } from "./private_property_enrichment.js"
 import { stripContactDetails } from "../property_rules/contact_details.js"
 import { slugifyText } from "../property_rules/strings.js"
 import { sanitizeServer } from "../property_rules/sanitize_server.js"
 import prisma from "#database/client.js"
+
+export { contentBaselineMs } from "./content_revision.js"
 
 const ATTRIBUTE_KEYS = [
     "numOfBathrooms",
@@ -131,9 +133,24 @@ const toFailedPrivatePatch = property => ({
 export const toFailurePatch = property =>
     property.clientId ? toFailedPrivatePatch(property) : { aiStatus: PropertyAiStatus.FAILED, updatedAt: new Date() }
 
-// Both outcomes are guarded: a newer edit has its own run and must not be overwritten.
-export const writeIfUnchanged = async (propertyId, baselineUpdatedAt, data) => {
-    const result = await prisma.property.updateMany({ where: { id: propertyId, updatedAt: baselineUpdatedAt }, data })
+// Both outcomes are guarded: a newer edit has its own run and must not be overwritten. The guard is the content
+// revision, so an approval or a bump while the job ran does not throw the translation away. The query mirrors
+// isCurrentRevision, and the write records the revision it processed (it is already there except for unstamped saves).
+// `pendingOnly` is for a write that carries a review: a price must never change on a listing an admin has meanwhile
+// approved or declined.
+export const writeIfUnchanged = async (propertyId, baseline, data, { pendingOnly = false } = {}) => {
+    const result = await prisma.property.updateMany({
+        where: {
+            id: propertyId,
+            ...(pendingOnly ? { status: PropertyStatus.PENDING } : {}),
+            OR: [
+                { contentUpdatedAt: baseline },
+                // A save by a writer that does not stamp contentUpdatedAt (the old web during a rollout).
+                { updatedAt: baseline, OR: [{ contentUpdatedAt: null }, { contentUpdatedAt: { lt: baseline } }] },
+            ],
+        },
+        data: { ...data, contentUpdatedAt: baseline },
+    })
     if (result.count === 0) console.info(`[AI_PROPERTY_POSTPROCESS] Skipped stale property update: ${propertyId}`)
     return result.count > 0
 }
@@ -151,16 +168,29 @@ const PROPERTY_SELECT = {
     agencyId: true,
     ownerId: true,
     updatedAt: true,
+    contentUpdatedAt: true,
 }
 
 export const STORED_PROPERTY_SELECT = {
     ...PROPERTY_SELECT,
     clientId: true,
+    // Auto-approval publishes only for an approved agency
+    agency: { select: { status: true } },
     status: true,
     photos: true,
     district: true,
     propertyLocation: { select: { name: true, parent: { select: { name: true } } } },
     subcategory: { select: { value: true } },
+    // Auto-review (property_review.js and property_review_decision.js)
+    aiStatus: true,
+    aiReview: true,
+    price: true,
+    priceUnit: true,
+    hasApproximatePrice: true,
+    inDevelopment: true,
+    country: true,
+    latitude: true,
+    longitude: true,
 }
 
 // Enrichment input from the stored row alone (the worker has no request body). The city is the location path,

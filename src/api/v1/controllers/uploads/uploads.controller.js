@@ -1,6 +1,7 @@
 import multer from "multer"
 import { v4 as uuidv4 } from "uuid"
 import prisma from "#database/client.js"
+import { UserRole } from "#generated/prisma/enums.ts"
 import { supabaseAdmin } from "#utils/supabaseClient.js"
 import { ClientListingError } from "#shared/property_rules/client_listing_error.js"
 import {
@@ -25,6 +26,7 @@ import {
 import { clientJson } from "#controllers/client/client_listing_response.js"
 import { notifyTemplates } from "#utils/templates_revalidation.js"
 import { notifyWebProperty } from "#utils/web_revalidation.js"
+import { contentStamp, reviewAgain } from "#shared/property_rules/content_stamp.js"
 
 // Same server-side limits as the web's /api/upload (SECURITY N-5).
 const MAX_FILES_PER_REQUEST = 10
@@ -145,7 +147,11 @@ export const rotateImageController = async (req, res) => {
             )
             await prisma.property.update({
                 where: { id: propertyId },
-                data: { [imagePool]: nextImages, updatedAt: new Date() },
+                data: {
+                    [imagePool]: nextImages,
+                    ...contentStamp(),
+                    ...reviewAgain({ status: property.status, isAdmin: req.chatUser.role === UserRole.ADMIN }),
+                },
             })
             void notifyTemplates({ agencyId: property.agencyId, propertyId })
             // COST(B-04): the web property page is cached now; refresh it so the rotated photo shows at once.

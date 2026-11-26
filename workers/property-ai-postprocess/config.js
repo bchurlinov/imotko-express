@@ -24,10 +24,11 @@ const assertWebUrl = value => {
 /**
  * Environment for the property AI worker. DATABASE_URL and OPENAI_API_KEY are read by the database client and the
  * AI SDK; they are required here so a misconfigured container fails at start instead of on the first job.
- * REVALIDATE_SECRET is read by notifyTemplates.
+ * REVALIDATE_SECRET is read by notifyTemplates. PROPERTY_AUTO_APPROVE_ENABLED is the auto-approval kill switch:
+ * only "true" lets the worker publish; otherwise the review still runs and is stored.
  *
  * @param {Record<string, string | undefined>} [env]
- * @returns {{ redisUrl: string, webUrl: string, internalSecret: string }}
+ * @returns {{ redisUrl: string, webUrl: string, internalSecret: string, autoApproveEnabled: boolean }}
  */
 export function loadPropertyAiWorkerConfig(env = process.env) {
     requiredString(env, "DATABASE_URL")
@@ -37,5 +38,7 @@ export function loadPropertyAiWorkerConfig(env = process.env) {
     const webUrl = assertWebUrl(requiredString(env, "IMOTKO_WEB_URL"))
     requiredString(env, "REVALIDATE_SECRET")
 
-    return { redisUrl, webUrl, internalSecret }
+    const autoApproveEnabled = env.PROPERTY_AUTO_APPROVE_ENABLED === "true"
+
+    return { redisUrl, webUrl, internalSecret, autoApproveEnabled }
 }

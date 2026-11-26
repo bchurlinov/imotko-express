@@ -64,6 +64,7 @@ const rotateWithFakeStorage = async (image, { role = "AGENCY", userId = "u1", pr
     const source = await sharp({ create: { width: 40, height: 20, channels: 3, background: "#808080" } }).jpeg().toBuffer()
     const removed = []
     const uploaded = []
+    const updates = []
     Object.defineProperty(supabaseAdmin, "storage", {
         configurable: true,
         value: {
@@ -84,14 +85,17 @@ const rotateWithFakeStorage = async (image, { role = "AGENCY", userId = "u1", pr
     prisma.agencyMember.findUnique = async () => (property ? null : { agencyId: "a1" })
     prisma.user.findUnique = async () => null
     prisma.property.findUnique = async () => property || null
-    prisma.property.update = async () => ({})
+    prisma.property.update = async args => {
+        updates.push(args)
+        return {}
+    }
     const res = { status: () => res, json: () => res, set: () => res }
     const req = { chatViewer: { userId }, chatUser: { role }, body: { image, direction: "left", ...(property ? { propertyId: property.id } : {}) } }
     const outcome = await rotateImageController(req, res).then(
         () => "ok",
         error => error.status
     )
-    return { outcome, removed, uploaded }
+    return { outcome, removed, uploaded, updates }
 }
 
 test("rotate refuses a size URL pointing at another agency's file and deletes nothing", async () => {
@@ -130,6 +134,28 @@ test("an admin rotates a new photo on someone else's no-agency listing", async (
     const { outcome, removed } = await rotateWithFakeStorage({ id: "img1" }, { role: "ADMIN", userId: "u-admin", property })
     assert.equal(outcome, "ok")
     assert.deepEqual(removed, [originalKey, small])
+})
+
+test("rotate stamps the content revision, so a running AI job cannot write the old photos back", async () => {
+    const originalKey = "uploads/user-u-owner/img1/v1/original-x.jpg"
+    const property = noAgencyProperty([{ id: "img1", originalKey, s3Urls: [originalKey] }])
+    const { updates } = await rotateWithFakeStorage({ id: "img1" }, { role: "ADMIN", userId: "u-admin", property })
+    const { data } = updates[0]
+    assert.ok(data.contentUpdatedAt instanceof Date)
+    assert.equal(data.contentUpdatedAt, data.updatedAt)
+})
+
+test("rotate sends the owner's PENDING listing back to review; an admin's rotation does not", async () => {
+    const originalKey = "uploads/user-u-owner/img1/v1/original-x.jpg"
+    const pending = () => ({
+        ...noAgencyProperty([{ id: "img1", originalKey, s3Urls: [originalKey] }]),
+        status: "PENDING",
+    })
+    const owner = await rotateWithFakeStorage({ id: "img1" }, { role: "USER", userId: "u-owner", property: pending() })
+    assert.equal(owner.outcome, "ok")
+    assert.equal(owner.updates[0].data.aiStatus, "PENDING")
+    const admin = await rotateWithFakeStorage({ id: "img1" }, { role: "ADMIN", userId: "u-admin", property: pending() })
+    assert.equal("aiStatus" in admin.updates[0].data, false)
 })
 
 test("an old photo on a no-agency listing rotates into the owner's folder and removes its root files", async () => {

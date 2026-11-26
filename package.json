@@ -46,8 +46,9 @@
         "test:users-routes": "tsx --test src/api/v1/routes/users/users.routes.spec.js",
         "test:supabase-jwt": "node --test src/utils/auth/supabaseJwt.spec.js src/utils/auth/supabaseJwt.no_secret.spec.js",
         "test:property-reports": "tsx --test src/api/v1/services/properties/property_report.service.spec.js",
-        "test:property-ai": "tsx --test workers/property-ai-postprocess/*.spec.js src/shared/ai/property_postprocess.spec.js src/shared/ai/property_enrichment.spec.js src/shared/ai/private_property_enrichment.spec.js src/api/v1/services/properties/property_ai_queue.service.spec.js src/api/v1/services/client/client_ai.service.spec.js",
-        "announce:app-update": "node --experimental-transform-types scripts/announce_app_update.js"
+        "test:property-ai": "tsx --test workers/property-ai-postprocess/*.spec.js src/shared/ai/property_postprocess.spec.js src/shared/ai/property_enrichment.spec.js src/shared/ai/private_property_enrichment.spec.js src/shared/ai/property_review.spec.js src/shared/ai/property_review_decision.spec.js scripts/backfill_untranslated_properties.spec.js src/api/v1/services/properties/property_ai_queue.service.spec.js src/api/v1/services/client/client_ai.service.spec.js",
+        "backfill:translations": "node --experimental-transform-types scripts/backfill_untranslated_properties.js",
+    "announce:app-update": "node --experimental-transform-types scripts/announce_app_update.js"
     },
     "prisma": {
         "seed": "node prisma/seed.js"

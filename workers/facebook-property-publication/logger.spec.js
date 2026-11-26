@@ -51,3 +51,14 @@ test("redisErrorFields keeps a Redis reply text but not other error messages", (
     assert.deepEqual(redisErrorFields(new Error("connect to redis://default:secret@host")), { errorCode: "Error" })
     assert.deepEqual(redisErrorFields(undefined), { errorCode: "unknown" })
 })
+
+test("keeps the property AI auto-approval fields", () => {
+    const lines = []
+    const logger = createLogger({ log: line => lines.push(JSON.parse(line)), error: () => {} })
+
+    logger.info("property_ai_worker_started", { autoApproveEnabled: false })
+    logger.info("property_ai_sweep_done", { count: 0, approvals: 2 })
+
+    assert.equal(lines[0].autoApproveEnabled, false)
+    assert.equal(lines[1].approvals, 2)
+})

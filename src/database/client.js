@@ -21,6 +21,11 @@ const prisma = new PrismaClient({
             ipAddress: true,
             hashedPassword: true,
         },
+        // Auto-approval internals: never part of an API response. The worker selects them explicitly.
+        property: {
+            contentUpdatedAt: true,
+            aiReview: true,
+        },
     },
 })
 

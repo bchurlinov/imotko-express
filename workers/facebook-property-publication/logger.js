@@ -17,6 +17,8 @@ const ALLOWED_FIELDS = new Set([
     "facebookPostId",
     "persistenceOutcome",
     "count",
+    "approvals",
+    "autoApproveEnabled",
 ])
 
 const sanitize = fields =>

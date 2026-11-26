@@ -17,7 +17,16 @@ describe("loadPropertyAiWorkerConfig", () => {
             redisUrl: "rediss://default:secret@redis.example.com:6379",
             webUrl: "https://imotko.mk",
             internalSecret: "internal-secret",
+            autoApproveEnabled: false,
         })
+    })
+
+    test("auto-approval is on only for PROPERTY_AUTO_APPROVE_ENABLED=true", () => {
+        const enabled = value =>
+            loadPropertyAiWorkerConfig({ ...validEnv(), PROPERTY_AUTO_APPROVE_ENABLED: value }).autoApproveEnabled
+
+        assert.equal(enabled("true"), true)
+        for (const value of [undefined, "", "false", "TRUE", "1"]) assert.equal(enabled(value), false)
     })
 
     for (const key of Object.keys(validEnv())) {

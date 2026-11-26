@@ -10,7 +10,8 @@ const makeJob = (data = {}, attemptsMade = 0, name = "process") => ({
     name,
     attemptsMade,
     opts: { attempts: 5 },
-    data: { propertyId: "p1", baselineUpdatedAt: BASELINE, orderPhotos: true, ...data },
+    // The text and photo specs run with the review off; the review specs pass review: undefined (on).
+    data: { propertyId: "p1", baselineUpdatedAt: BASELINE, orderPhotos: true, review: false, ...data },
 })
 
 const makeStored = (overrides = {}) => ({
@@ -64,6 +65,11 @@ const setup = (overrides = {}) => {
         enqueueFacebook: async (...args) => {
             record("enqueueFacebook")(...args)
         },
+        review: async () => ({}),
+        decide: () => ({ decision: "failed", reasons: ["review_failed"], price: null }),
+        autoApproveEnabled: true,
+        requestApproval: async () => "approved",
+        track: () => {},
         logger,
         ...overrides,
     }
@@ -126,6 +132,60 @@ describe("createPropertyAiProcessor", () => {
             })
             await processor(makeJob({ facebookRevision: 9 }))
             assert.equal(named("enqueueFacebook").length, 0)
+        })
+    })
+
+    describe("content revision", () => {
+        const at = ms => new Date(ms)
+        const run = async (stored, data = {}, attemptsMade = 0) => {
+            const context = setup({ loadProperty: async () => makeStored(stored) })
+            await context.processor(makeJob(data, attemptsMade))
+            return context
+        }
+
+        test("admin approve bumping updatedAt does not make the job stale", async () => {
+            const { named } = await run({ updatedAt: at(BASELINE + 60_000), contentUpdatedAt: at(BASELINE) })
+
+            assert.equal(named("enrichStored").length, 1)
+            assert.deepEqual(named("writeIfUnchanged")[0].args[1], at(BASELINE))
+        })
+
+        test("content edit makes the job stale", async () => {
+            const { named, logs } = await run({ updatedAt: at(BASELINE + 1), contentUpdatedAt: at(BASELINE + 1) })
+
+            assert.equal(named("enrichStored").length, 0)
+            assert.equal(logs.find(entry => entry.event === "property_ai_job_skipped").fields.reason, "stale")
+        })
+
+        // Rollout: Express is deployed before the web, which still saves updatedAt only.
+        test("a save by a writer that does not stamp contentUpdatedAt is still processed", async () => {
+            const legacy = await run({ updatedAt: at(BASELINE), contentUpdatedAt: at(BASELINE - 500) })
+            const unstamped = await run({ updatedAt: at(BASELINE), contentUpdatedAt: null })
+
+            assert.equal(legacy.named("enrichStored").length, 1)
+            assert.equal(unstamped.named("enrichStored").length, 1)
+        })
+
+        test("a retry after the row was already written makes no second LLM call and still queues Facebook", async () => {
+            const stored = { contentUpdatedAt: at(BASELINE), updatedAt: at(BASELINE + 5), aiStatus: "DONE" }
+            const { named, logs } = await run(stored, { facebookRevision: 9, review: undefined }, 1)
+
+            assert.equal(named("enrichStored").length, 0)
+            assert.equal(named("writeIfUnchanged").length, 0)
+            assert.equal(named("enqueueFacebook").length, 1)
+            assert.equal(
+                logs.find(entry => entry.event === "property_ai_job_skipped").fields.reason,
+                "already-written"
+            )
+        })
+
+        test("a first attempt or a text-only job runs on a row that is already DONE", async () => {
+            const stored = { contentUpdatedAt: at(BASELINE), aiStatus: "DONE" }
+            const first = await run(stored, { review: undefined })
+            const textOnlyRetry = await run(stored, { review: false }, 1)
+
+            assert.equal(first.named("enrichStored").length, 1)
+            assert.equal(textOnlyRetry.named("enrichStored").length, 1)
         })
     })
 
@@ -480,6 +540,224 @@ describe("createPropertyAiProcessor", () => {
             const { processor, named } = setup({ logger })
             await processor(makeJob())
             assert.equal(named("writeIfUnchanged").length, 1)
+        })
+    })
+
+    describe("review", () => {
+        const ANSWER = { confidence: 0.99 }
+        const decision = (overrides = {}) => ({
+            decision: "approved",
+            reasons: [],
+            price: { original: 2000, verdict: "per_square_meter", applied: 200000 },
+            confidence: 0.99,
+            ...overrides,
+        })
+        const reviewing = ({ result = decision(), stored = {}, job = {}, attemptsMade = 0, ...deps } = {}) => {
+            const events = []
+            const decided = []
+            const context = setup({
+                loadProperty: async () => makeStored({ price: 2000, ...stored }),
+                review: async (...args) => {
+                    events.push({ name: "review", args })
+                    return ANSWER
+                },
+                decide: input => {
+                    decided.push(input)
+                    return input.review ? result : { decision: "failed", reasons: ["review_failed"], price: null }
+                },
+                autoApproveEnabled: true,
+                requestApproval: async (...args) => {
+                    events.push({ name: "requestApproval", args })
+                    return "approved"
+                },
+                track: (...args) => events.push({ name: "track", args }),
+                ...deps,
+            })
+            const reviewJob = makeJob({ review: undefined, ...job }, attemptsMade)
+            const eventsNamed = name => events.filter(event => event.name === name)
+            const written = () => context.named("writeIfUnchanged")[0].args[2]
+            return { ...context, events, decided, eventsNamed, written, run: () => context.processor(reviewJob) }
+        }
+
+        test("approved review writes applied price and requests approval", async () => {
+            let order
+            const context = reviewing({
+                revalidate: async () => order.push("revalidate"),
+                notifyTemplates: async () => order.push("notifyTemplates"),
+                requestApproval: async request => order.push(["requestApproval", request]),
+                track: () => order.push("track"),
+                enqueueFacebook: async () => order.push("enqueueFacebook"),
+                job: { facebookRevision: 9 },
+            })
+            order = []
+            await context.run()
+
+            assert.equal(context.written().price, 200000)
+            assert.equal(context.written().aiReview.decision, "approved")
+            assert.deepEqual(order, [
+                "revalidate",
+                "notifyTemplates",
+                ["requestApproval", { propertyId: "p1", contentUpdatedAt: BASELINE }],
+                "track",
+                "enqueueFacebook",
+            ])
+        })
+
+        test("the decision judges the stored row at the job's revision, with the kill switch", async () => {
+            const context = reviewing({
+                stored: { updatedAt: new Date(BASELINE), contentUpdatedAt: new Date(BASELINE - 500) },
+                autoApproveEnabled: false,
+            })
+            await context.run()
+
+            const [input] = context.decided
+            assert.equal(input.property.contentUpdatedAt.getTime(), BASELINE)
+            assert.equal(input.review, ANSWER)
+            assert.equal(input.textOk, true)
+            assert.equal(input.autoApproveEnabled, false)
+            assert.deepEqual(context.eventsNamed("review")[0].args[1], {
+                sessionId: "property-p1",
+                distinctId: "system",
+            })
+        })
+
+        test("needs_review keeps price and does not request approval", async () => {
+            const context = reviewing({
+                result: decision({
+                    decision: "needs_review",
+                    reasons: ["price_unsure"],
+                    price: { original: 2000, verdict: "unsure", applied: 2000 },
+                }),
+            })
+            await context.run()
+
+            assert.equal(Object.hasOwn(context.written(), "price"), false)
+            assert.equal(context.written().aiReview.decision, "needs_review")
+            assert.equal(context.eventsNamed("requestApproval").length, 0)
+        })
+
+        test("review throws: decision failed, text still written, job resolves", async () => {
+            const context = reviewing({
+                review: async () => {
+                    throw new Error("model down")
+                },
+            })
+            await assert.doesNotReject(context.run())
+
+            assert.equal(context.written().aiReview.decision, "failed")
+            assert.deepEqual(context.written().name, textPatch().name)
+            assert.equal(context.decided[0].review, null)
+            assert.equal(context.eventsNamed("requestApproval").length, 0)
+        })
+
+        test("a review that throws before returning a promise does not fail the job", async () => {
+            const context = reviewing({
+                review: () => {
+                    throw new TypeError("bad row")
+                },
+            })
+            await assert.doesNotReject(context.run())
+            assert.equal(context.written().aiReview.decision, "failed")
+        })
+
+        for (const [name, options] of [
+            ["status PUBLISHED", { stored: { status: "PUBLISHED" } }],
+            ["job.data.review false", { job: { review: false } }],
+            ["a listing with no agency and no private seller", { stored: { agencyId: null, clientId: null } }],
+        ]) {
+            test(`${name}: no review, no aiReview in the patch, no approval`, async () => {
+                const context = reviewing(options)
+                await context.run()
+
+                assert.equal(context.eventsNamed("review").length, 0)
+                assert.equal(context.eventsNamed("requestApproval").length, 0)
+                assert.equal(context.eventsNamed("track").length, 0)
+                assert.deepEqual(context.written(), textPatch())
+            })
+        }
+
+        test("a private listing is reviewed", async () => {
+            const context = reviewing({ stored: { agencyId: null, clientId: "c1" } })
+            await context.run()
+            assert.equal(context.eventsNamed("review").length, 1)
+        })
+
+        test("the reviewed write requires a PENDING listing; a text-only write does not", async () => {
+            const reviewed = reviewing()
+            await reviewed.run()
+            assert.deepEqual(reviewed.named("writeIfUnchanged")[0].args[3], { pendingOnly: true })
+
+            const textOnly = reviewing({ job: { review: false } })
+            await textOnly.run()
+            assert.equal(textOnly.named("writeIfUnchanged")[0].args[3], undefined)
+        })
+
+        test("approved or declined by the admin during the review: text only, price untouched, no approval", async () => {
+            const writes = []
+            const context = reviewing({
+                writeIfUnchanged: async (id, baseline, data, options) => {
+                    writes.push({ data, options })
+                    return !options?.pendingOnly
+                },
+            })
+            await context.run()
+
+            assert.equal(writes.length, 2)
+            assert.deepEqual(writes[1].data, textPatch())
+            assert.equal(context.eventsNamed("requestApproval").length, 0)
+            assert.equal(context.eventsNamed("track").length, 0)
+            assert.equal(context.named("revalidate").length, 1)
+        })
+
+        test("lost write: no approval request and no event", async () => {
+            const context = reviewing({ writeIfUnchanged: async () => false })
+            await context.run()
+
+            assert.equal(context.eventsNamed("requestApproval").length, 0)
+            assert.equal(context.eventsNamed("track").length, 0)
+        })
+
+        test("tracks ids and verdicts, never listing text", async () => {
+            const context = reviewing({ stored: { clientId: "c1", aiReview: { decision: "needs_review" } } })
+            await context.run()
+
+            assert.deepEqual(context.eventsNamed("track")[0].args, [
+                "property_auto_review",
+                {
+                    property_id: "p1",
+                    is_private: true,
+                    is_edit: true,
+                    decision: "approved",
+                    reasons: [],
+                    price_verdict: "per_square_meter",
+                    price_changed: true,
+                    confidence: 0.99,
+                },
+            ])
+        })
+
+        test("a tracking failure does not retry the job", async () => {
+            const context = reviewing({
+                track: () => {
+                    throw new Error("posthog")
+                },
+            })
+            await assert.doesNotReject(context.run())
+        })
+
+        test("last attempt text failure records a failed review with the failure patch", async () => {
+            const context = reviewing({
+                attemptsMade: 4,
+                enrichStored: async () => {
+                    throw new Error("model down")
+                },
+            })
+            await assert.rejects(context.run(), /model down/)
+
+            assert.equal(context.written().aiReview.decision, "failed")
+            assert.equal(context.written().aiStatus, "FAILED")
+            assert.equal(context.decided[0].textOk, false)
+            assert.equal(context.decided[0].review, null)
         })
     })
 })

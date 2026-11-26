@@ -137,3 +137,41 @@ test("enqueue passes through a queue rejection", async () => {
 test("close is a no-op when no queue was opened", async () => {
     await closePropertyAiQueue()
 })
+
+test("parse keeps review only when it is false and rejects a non-boolean", () => {
+    assert.deepEqual(parsePropertyAiRequest({ ...valid, review: false }), { ...valid, review: false })
+    assert.equal("review" in parsePropertyAiRequest(valid), false)
+    assert.equal("review" in parsePropertyAiRequest({ ...valid, review: true }), false)
+    assert.equal(parsePropertyAiRequest({ ...valid, review: "no" }), null)
+    assert.equal(parsePropertyAiRequest({ ...valid, review: null }), null)
+})
+
+test("a text-only job has its own job id", () => {
+    assert.equal(getPropertyAiJobId({ propertyId: "p", baselineUpdatedAt: 1, review: false }), "property-ai-p-1-text")
+    assert.equal(getPropertyAiJobId({ propertyId: "p", baselineUpdatedAt: 1 }), "property-ai-p-1")
+    assert.equal(getPropertyAiJobId({ propertyId: "p", baselineUpdatedAt: 1, review: true }), "property-ai-p-1")
+})
+
+test("enqueue puts review false in the payload and the job id, and omits it otherwise", async () => {
+    const added = []
+    const getQueueImpl = () => ({ add: async (...args) => added.push(args) })
+
+    await enqueuePropertyAi({ ...valid, review: false }, { getQueueImpl })
+    await enqueuePropertyAi({ ...valid, review: true }, { getQueueImpl })
+
+    assert.equal(added[0][1].review, false)
+    assert.equal(added[0][2].jobId, `property-ai-p1-${valid.baselineUpdatedAt}-text`)
+    assert.equal("review" in added[1][1], false)
+    assert.equal(added[1][2].jobId, `property-ai-p1-${valid.baselineUpdatedAt}`)
+})
+
+test("a priority is passed to BullMQ and left out otherwise", async () => {
+    const added = []
+    const getQueueImpl = () => ({ add: async (...args) => added.push(args) })
+
+    await enqueuePropertyAi({ ...valid, review: false }, { getQueueImpl, priority: 10 })
+    await enqueuePropertyAi(valid, { getQueueImpl })
+
+    assert.equal(added[0][2].priority, 10)
+    assert.equal("priority" in added[1][2], false)
+})

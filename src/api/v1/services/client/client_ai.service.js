@@ -9,11 +9,12 @@ const logEnqueueFailure = error =>
  * AI queue and the worker does the work; the listing text is read from the database there, so it never reaches Redis
  * or the logs. When queueing fails the error is logged and the row stays PENDING for the sweep.
  *
- * @param {{ propertyId: string, baselineUpdatedAt: Date | number, userId?: string | null, orderPhotos?: boolean }} args
+ * @param {{ propertyId: string, baselineUpdatedAt: Date | number, userId?: string | null, orderPhotos?: boolean,
+ *   review?: boolean }} args
  * @param {{ defer?: Function, enqueue?: Function }} [deps]
  */
 export const scheduleAiPostprocess = (args, { defer = setImmediate, enqueue = enqueuePropertyAi } = {}) => {
-    const { propertyId, baselineUpdatedAt, userId, orderPhotos } = args
+    const { propertyId, baselineUpdatedAt, userId, orderPhotos, review } = args
     defer(() => {
         try {
             const request = {
@@ -22,6 +23,7 @@ export const scheduleAiPostprocess = (args, { defer = setImmediate, enqueue = en
                 orderPhotos: orderPhotos === true,
             }
             if (userId !== undefined && userId !== null) request.userId = userId
+            if (review === false) request.review = false
             Promise.resolve(enqueue(request)).catch(logEnqueueFailure)
         } catch (error) {
             logEnqueueFailure(error)

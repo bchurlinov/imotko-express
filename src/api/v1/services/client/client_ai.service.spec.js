@@ -115,3 +115,14 @@ test("an error without a usable name is still logged without throwing", async t 
     assert.equal(lines.length, 1)
     assert.equal(lines[0].join(" ").includes("Тајен"), false)
 })
+
+test("review false is passed through, anything else is omitted", async () => {
+    const enqueued = []
+    const enqueue = async request => enqueued.push(request)
+    scheduleAiPostprocess(args({ review: false }), { enqueue, defer: fn => fn() })
+    scheduleAiPostprocess(args({ review: true }), { enqueue, defer: fn => fn() })
+    await flush()
+
+    assert.equal(enqueued[0].review, false)
+    assert.equal("review" in enqueued[1], false)
+})

@@ -31,13 +31,14 @@ const nonEmptyString = value => (typeof value === "string" && value.trim() ? val
  *
  * @param {unknown} body - Parsed JSON request body
  * @returns {{ propertyId: string, baselineUpdatedAt: number, orderPhotos: boolean, userId?: string,
- *   facebookRevision?: number } | null} Request, or null when invalid
+ *   facebookRevision?: number, review?: false } | null} Request, or null when invalid
  */
 export const parsePropertyAiRequest = body => {
     const propertyId = nonEmptyString(body?.propertyId)
     const baselineUpdatedAt = body?.baselineUpdatedAt
     const orderPhotos = body?.orderPhotos
     const facebookRevision = body?.facebookRevision
+    const review = body?.review
 
     if (!propertyId) return null
     if (!Number.isSafeInteger(baselineUpdatedAt) || baselineUpdatedAt <= 0) return null
@@ -46,7 +47,11 @@ export const parsePropertyAiRequest = body => {
         return null
     }
 
+    if (review !== undefined && typeof review !== "boolean") return null
+
     const request = { propertyId, baselineUpdatedAt, orderPhotos }
+    // The review is on unless a text-only job (backfill, manual approve) turns it off
+    if (review === false) request.review = false
     const userId = nonEmptyString(body?.userId)
     if (userId) request.userId = userId
     if (facebookRevision !== undefined) request.facebookRevision = facebookRevision
@@ -54,12 +59,14 @@ export const parsePropertyAiRequest = body => {
 }
 
 /**
- * One job per property save: a retried request or a double call for the same baseline is a no-op in BullMQ.
+ * One job per property save: a retried request or a double call for the same baseline is a no-op in BullMQ. A
+ * text-only job has its own id, so a finished review job for the same save does not swallow it.
  *
- * @param {{ propertyId: string, baselineUpdatedAt: number }} request
+ * @param {{ propertyId: string, baselineUpdatedAt: number, review?: boolean }} request
  * @returns {string} BullMQ job id
  */
-export const getPropertyAiJobId = ({ propertyId, baselineUpdatedAt }) => `property-ai-${propertyId}-${baselineUpdatedAt}`
+export const getPropertyAiJobId = ({ propertyId, baselineUpdatedAt, review }) =>
+    `property-ai-${propertyId}-${baselineUpdatedAt}${review === false ? "-text" : ""}`
 
 // AggregateError (e.g. ECONNREFUSED on both ::1 and 127.0.0.1) has an empty message, so log the code instead
 const describeRedisError = error => error?.code || error?.message || String(error)
@@ -103,17 +110,19 @@ export const getPropertyAiQueue = () => {
  * request. It is capped here; a job that still lands later is harmless because the job id is per baseline.
  *
  * @param {{ propertyId: string, baselineUpdatedAt: number, orderPhotos: boolean, userId?: string,
- *   facebookRevision?: number }} request
- * @param {{ getQueueImpl?: () => Pick<Queue, "add">, timeoutMs?: number }} [deps]
+ *   facebookRevision?: number, review?: boolean }} request
+ * @param {{ getQueueImpl?: () => Pick<Queue, "add">, timeoutMs?: number, priority?: number }} [deps] - A job with
+ *   a priority runs after every job without one (used by backfills)
  * @returns {Promise<import('bullmq').Job>} The added (or already existing) job
  */
 export const enqueuePropertyAi = async (
-    { propertyId, baselineUpdatedAt, orderPhotos, userId, facebookRevision },
-    { getQueueImpl = getPropertyAiQueue, timeoutMs = ENQUEUE_TIMEOUT_MS } = {}
+    { propertyId, baselineUpdatedAt, orderPhotos, userId, facebookRevision, review },
+    { getQueueImpl = getPropertyAiQueue, timeoutMs = ENQUEUE_TIMEOUT_MS, priority } = {}
 ) => {
     const payload = { propertyId, baselineUpdatedAt, orderPhotos }
     if (userId !== undefined) payload.userId = userId
     if (facebookRevision !== undefined) payload.facebookRevision = facebookRevision
+    if (review === false) payload.review = false
 
     let timer
     const timeout = new Promise((_, reject) => {
@@ -122,7 +131,8 @@ export const enqueuePropertyAi = async (
 
     try {
         const adding = getQueueImpl().add(JOB_NAME, payload, {
-            jobId: getPropertyAiJobId({ propertyId, baselineUpdatedAt }),
+            jobId: getPropertyAiJobId({ propertyId, baselineUpdatedAt, review }),
+            ...(priority ? { priority } : {}),
         })
         // A late rejection after the timeout won must not become an unhandled rejection (fatal in app.js)
         adding.catch(() => {})
