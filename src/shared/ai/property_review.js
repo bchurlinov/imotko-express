@@ -14,7 +14,7 @@ export const REVIEW_SCHEMA = z.object({
     relevance: z.object({ isRealListing: z.boolean(), spam: z.boolean(), reason: z.string() }),
     photos: z.object({
         issues: z.array(
-            z.enum(["other_brand_watermark", "contact_details", "not_property", "floor_plan_as_photo", "unrelated"])
+            z.enum(["not_property", "unrelated"])
         ),
     }),
     consistency: z.object({
@@ -52,11 +52,11 @@ Relevance:
 - Contact details in the text are not a problem by themselves; they are handled separately.
 
 Photos (photos.issues, list each problem once, empty when there is none):
-- "other_brand_watermark": a logo or watermark of another portal or company is stamped on a photo. The Imotko
-  watermark is fine.
-- "contact_details": a phone number, email address or website written on a photo.
+Watermarks or logos of other portals, agencies or companies, phone numbers, email addresses or websites written on a
+photo, and floor plans or technical drawings among the photos, are fine: they are not issues and must not lower
+confidence.
 - "not_property": a photo that shows no property, room, building, yard or view, e.g. a person, a logo or a poster.
-- "floor_plan_as_photo": a floor plan or technical drawing among the photos.
+  A floor plan of this property is not "not_property".
 - "unrelated": a photo that clearly belongs to a different kind of property or has nothing to do with this listing.
 Rendered images of a new building are fine when inDevelopment is true. No photos means no photo issues.
 

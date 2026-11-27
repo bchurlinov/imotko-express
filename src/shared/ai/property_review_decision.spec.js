@@ -99,9 +99,9 @@ const CASES = [
     ["threshold", { answer: { confidence: 0.95 } }, "approved", [], 120000],
     [
         "photos",
-        { answer: { issues: ["not_property", "contact_details", "not_property"] } },
+        { answer: { issues: ["not_property", "unrelated", "not_property"] } },
         "needs_review",
-        ["photo_not_property", "photo_contact_details"],
+        ["photo_not_property", "photo_unrelated"],
         120000,
     ],
     [
