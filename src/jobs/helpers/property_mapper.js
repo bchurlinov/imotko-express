@@ -4,6 +4,10 @@ import { importConfig } from "../config.js"
 import { openai } from "@ai-sdk/openai"
 import { generateText } from "ai"
 
+// GPT-6 models take no temperature, and reasoning would use up the small output limits below.
+const IMPORT_MODEL = "gpt-6-luna"
+const NO_REASONING = { openai: { reasoningEffort: "none" } }
+
 /**
  * Property mapping module
  * Maps normalized external data to Property database model
@@ -44,7 +48,7 @@ export async function extractExternalIdWithAI(propertyData) {
         const textToAnalyze = `Title: ${title}\n\nDescription: ${description}`
 
         const { text } = await generateText({
-            model: openai("gpt-4o-mini"),
+            model: openai(IMPORT_MODEL),
             prompt: `Analyze the following property listing and extract the agency's property code/ID if present.
                     Look for patterns like:
                     - "ШИФРА- 3518" (the ID would be "3518")
@@ -61,7 +65,7 @@ export async function extractExternalIdWithAI(propertyData) {
             - If you find "Код: ABC123", return: ABC123
             - If no ID is found, return: null`,
             maxOutputTokens: 50,
-            temperature: 0,
+            providerOptions: NO_REASONING,
         })
 
         const extractedId = text.trim()

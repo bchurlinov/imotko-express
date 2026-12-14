@@ -7,7 +7,7 @@ import { REVIEW_MAX_PHOTOS, REVIEW_MODEL } from "./review_model.js"
 
 // The review a PENDING listing needs before it is published without an admin. The model only gives verdicts: the
 // price arithmetic and the publish decision are plain code (property_review_decision.js).
-const LLM_TIMEOUT_MS = 120_000
+const LLM_TIMEOUT_MS = 180_000
 
 export const REVIEW_SCHEMA = z.object({
     price: z.object({ verdict: z.enum(["ok", "per_square_meter", "nonsense", "unsure"]), reason: z.string() }),
@@ -105,8 +105,8 @@ export const reviewProperty = async ({ listing, photoUrls = [] }, aiContext, { g
         const { output } = await generate({
             model: observeLanguageModel(openai(REVIEW_MODEL), { ...aiContext, traceName: "property_review" }),
             output: Output.object({ schema: REVIEW_SCHEMA }),
-            // gpt-5 is a reasoning model: no temperature.
-            providerOptions: { openai: { reasoningEffort: "low" } },
+            // A reasoning model: no temperature.
+            providerOptions: { openai: { reasoningEffort: "medium" } },
             system: SYSTEM,
             messages: [{ role: "user", content: [{ type: "text", text: buildReviewPrompt(listing) }, ...images] }],
             abortSignal: AbortSignal.timeout(LLM_TIMEOUT_MS),

@@ -96,7 +96,7 @@ describe("renderBulkEmailHtml", () => {
         const html = renderBulkEmailHtml({ title: "Новост", content: "<p>Здраво</p>", founderSignature: true })
         assert.ok(html.includes("Бојан Чурлинов"))
         assert.ok(html.includes("Основач | Имотко"))
-        assert.ok(html.includes("071-360-169"))
+        assert.ok(!html.includes("071-360-169"))
         assert.ok(html.includes('href="mailto:bojan@imotko.mk"'))
         assert.ok(html.includes('href="https://imotko.mk">www.imotko.mk'))
         assert.equal(html.split("https://imotko.mk/icons/logo_email.png").length - 1, 2)

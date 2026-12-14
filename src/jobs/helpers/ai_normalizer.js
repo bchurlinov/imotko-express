@@ -1,6 +1,10 @@
 import { openai } from "@ai-sdk/openai"
 import { generateText } from "ai"
 
+// GPT-6 models take no temperature, and reasoning would use up the small output limits below.
+const IMPORT_MODEL = "gpt-6-luna"
+const NO_REASONING = { openai: { reasoningEffort: "none" } }
+
 /**
  * AI-based data normalization module
  * Uses AI SDK v6 to normalize and structure property data
@@ -69,7 +73,7 @@ export async function extractNumericValue(text, field) {
     try {
         const result = await callAiWithRetry(async () => {
             const { text: response } = await generateText({
-                model: openai("gpt-4o-mini"),
+                model: openai(IMPORT_MODEL),
                 prompt: `Extract the numeric value from the following ${field} text. Return ONLY the number without any currency symbols, units, or additional text. If you cannot extract a number, return "null".
                 ${field} text: "${text}"
                     Examples:
@@ -79,7 +83,7 @@ export async function extractNumericValue(text, field) {
                     - "не е наведена" → null
 
                 Return only the number or the word "null":`,
-                temperature: 0.1,
+                providerOptions: NO_REASONING,
                 maxOutputTokens: 50,
             })
             return response
@@ -126,8 +130,8 @@ export async function mapListingType(text) {
     try {
         const result = await callAiWithRetry(async () => {
             const { text: response } = await generateText({
-                model: openai("gpt-4o-mini"),
-                temperature: 0.1,
+                model: openai(IMPORT_MODEL),
+                providerOptions: NO_REASONING,
                 maxOutputTokens: 20,
                 prompt: `Classify the following property listing type text into one of these categories:
                         - for_rent (properties for rent/lease)
@@ -169,8 +173,8 @@ export async function classifyPropertyType(title, description) {
     try {
         const result = await callAiWithRetry(async () => {
             const { text: response } = await generateText({
-                model: openai("gpt-4o-mini"),
-                temperature: 0.2,
+                model: openai(IMPORT_MODEL),
+                providerOptions: NO_REASONING,
                 maxOutputTokens: 100,
                 prompt: `Classify the following property into ONE of these types:
                         - flat (apartments, studios, penthouses)
@@ -243,7 +247,7 @@ export async function structureName(title) {
     try {
         const result = await callAiWithRetry(async () => {
             const { text: response } = await generateText({
-                model: openai("gpt-4o-mini"),
+                model: openai(IMPORT_MODEL),
                 prompt: `You are translating property titles. Detect the language and provide both Macedonian and English versions.
 
 Property title: "${title}"
@@ -260,7 +264,7 @@ Return your response in this exact JSON format (no markdown, no extra text):
 
 If translation is not possible for one language, use null:
 {"mk": "macedonian text", "en": null}`,
-                temperature: 0.3,
+                providerOptions: NO_REASONING,
                 maxOutputTokens: 200,
             })
             return response
@@ -306,7 +310,7 @@ export async function structureDescription(description) {
     try {
         const result = await callAiWithRetry(async () => {
             const { text: response } = await generateText({
-                model: openai("gpt-4o-mini"),
+                model: openai(IMPORT_MODEL),
                 prompt: `You are translating property descriptions. Detect the language and provide both Macedonian and English versions.
 
 Property description: "${description}"
@@ -324,7 +328,7 @@ Return your response in this exact JSON format (no markdown, no extra text):
 
 If translation is not possible for one language, use null:
 {"mk": "macedonian text", "en": null}`,
-                temperature: 0.3,
+                providerOptions: NO_REASONING,
                 maxOutputTokens: 800,
             })
             return response
@@ -365,8 +369,8 @@ export async function extractAttributes(sourceData) {
 
         const result = await callAiWithRetry(async () => {
             const { text: response } = await generateText({
-                model: openai("gpt-4o-mini"),
-                temperature: 0.2,
+                model: openai(IMPORT_MODEL),
+                providerOptions: NO_REASONING,
                 maxOutputTokens: 300,
                 prompt: `Extract property attributes from the following data and return a structured JSON object.
                             Property title: "${title}"

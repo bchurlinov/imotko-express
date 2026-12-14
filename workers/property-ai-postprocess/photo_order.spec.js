@@ -17,7 +17,7 @@ const ids = photos => photos.map(photo => photo.id)
 const makePhotos = count => Array.from({ length: count }, (_, i) => p(`p${i}`))
 
 test("model and room types are exposed", () => {
-    assert.equal(PHOTO_ORDER_MODEL, "gpt-4o")
+    assert.equal(PHOTO_ORDER_MODEL, "gpt-6-luna")
     assert.deepEqual(ROOM_TYPES.slice().sort(), ROOM_RANK.flat.slice().sort())
     assert.deepEqual(ROOM_RANK.flat, [
         "living_room",
@@ -296,20 +296,15 @@ test("classifyPhotos sends one low-detail image part per photo", async () => {
     assert.deepEqual(photoMarkers, ["Photo 0:", "image", "Photo 1:", "image", "Photo 2:", "image"])
 })
 
-test("classifyPhotos: gpt-5 gets reasoningEffort low and no temperature; gpt-4o gets temperature 0", async () => {
-    const photos = makePhotos(3)
+test("classifyPhotos: gpt-6-luna with no reasoning and no temperature", async () => {
     const { generate, calls } = fakeGenerate(labels(["other", "other", "other"]))
 
-    await classifyPhotos(photos, { generate, model: "gpt-5" })
-    await classifyPhotos(photos, { generate, model: "gpt-4o" })
-    await classifyPhotos(photos, { generate })
+    await classifyPhotos(makePhotos(3), { generate })
 
-    const [gpt5, gpt4o, defaulted] = calls
-    assert.equal(gpt5.providerOptions.openai.reasoningEffort, "low")
-    assert.equal("temperature" in gpt5, false)
-    assert.equal(gpt4o.temperature, 0)
-    assert.equal(gpt4o.providerOptions?.openai?.reasoningEffort, undefined)
-    assert.equal(defaulted.temperature, 0)
+    const [options] = calls
+    assert.equal(options.model.modelId, "gpt-6-luna")
+    assert.deepEqual(options.providerOptions, { openai: { reasoningEffort: "none" } })
+    assert.equal("temperature" in options, false)
 })
 
 test("classifyPhotos propagates generate failures and a missing output", async () => {

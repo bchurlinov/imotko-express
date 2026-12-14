@@ -8,7 +8,7 @@ import { buildPrefillOutputSchema } from "./schema.js"
 import { buildPrefillUserPrompt, PREFILL_SYSTEM_PROMPT } from "./prompt.js"
 import { verifyPrefill } from "./verify.js"
 
-export const PREFILL_MODEL = "gpt-4o"
+export const PREFILL_MODEL = "gpt-6-luna"
 export const PREFILL_TIMEOUT_MS = 30_000
 
 export class PrefillTimeoutError extends Error {
@@ -33,7 +33,8 @@ export const extractPropertyPrefill = async (
             output: Output.object({ schema: buildPrefillOutputSchema() }),
             system: PREFILL_SYSTEM_PROMPT,
             prompt: buildPrefillUserPrompt({ text: plainText, locale, context, actorKind }),
-            temperature: 0,
+            // GPT-6 models take no temperature; extraction needs no reasoning.
+            providerOptions: { openai: { reasoningEffort: "none" } },
             abortSignal,
         })
         return verifyPrefill(output, { text: plainText, locale, context, actorKind, includeShortTerm })

@@ -2,6 +2,10 @@ import { generateText } from "ai"
 import { openai } from "@ai-sdk/openai"
 import prisma from "#database/client.js"
 
+// GPT-6 models take no temperature, and reasoning would use up the small output limits below.
+const IMPORT_MODEL = "gpt-6-luna"
+const NO_REASONING = { openai: { reasoningEffort: "none" } }
+
 /**
  * Geocoding module for property addresses
  * Converts addresses to latitude/longitude coordinates
@@ -29,8 +33,8 @@ export async function geocodeAddress(location, address) {
     try {
         const fullAddress = address ? `${address}, ${location}` : location
         const result = await generateText({
-            model: openai("gpt-4o-mini"),
-            temperature: 0.2,
+            model: openai(IMPORT_MODEL),
+            providerOptions: NO_REASONING,
             maxOutputTokens: 100,
             prompt: `You are a geocoding assistant specialized in North Macedonia (Macedonia) locations.
                      Given the following address, provide the approximate latitude and longitude coordinates.
@@ -150,7 +154,7 @@ export async function mapPropertyLocation(locationText) {
         const locationNames = allLocations.map(l => l.name).join(", ")
 
         const result = await generateText({
-            model: openai("gpt-4o-mini"),
+            model: openai(IMPORT_MODEL),
             prompt: `You are helping map location names to database entries.
 
 Given location: "${searchTerm}"
@@ -168,7 +172,7 @@ If you find a match, return ONLY the matching location name exactly as it appear
 If NO good match exists, return the word "NONE".
 
 Return only the location name or "NONE":`,
-            temperature: 0.1,
+            providerOptions: NO_REASONING,
             maxOutputTokens: 50,
         })
 

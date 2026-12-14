@@ -148,7 +148,7 @@ describe("decideReview", () => {
             reasons: [],
             price: { original: 2000, verdict: "per_square_meter", applied: 200000 },
             confidence: 0.97,
-            model: "gpt-5",
+            model: "gpt-6.1-terra",
             reviewedAt: NOW.toISOString(),
             contentUpdatedAt: new Date(1000).toISOString(),
         })

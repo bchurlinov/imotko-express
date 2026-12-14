@@ -3,7 +3,7 @@ import { openai } from "@ai-sdk/openai"
 import { z } from "zod"
 import { flushAiObservability, observeLanguageModel } from "#shared/ai/posthog_observability.js"
 
-export const PHOTO_ORDER_MODEL = "gpt-4o"
+export const PHOTO_ORDER_MODEL = "gpt-6-luna"
 
 const MIN_PHOTOS = 3
 const MAX_PHOTOS = 30
@@ -95,9 +95,10 @@ export const applyRoomOrder = ({ photos, labels, type }) => {
         .map(entry => entry.photo)
 }
 
-const isReasoningModel = model => /^(gpt-5|o\d)/.test(model)
-
-export const classifyPhotos = async (photos, { model = PHOTO_ORDER_MODEL, aiContext, generate = generateText } = {}) => {
+export const classifyPhotos = async (
+    photos,
+    { model = PHOTO_ORDER_MODEL, aiContext, generate = generateText } = {}
+) => {
     const content = [{ type: "text", text: "Label each photo below." }]
     photos.forEach((photo, index) => {
         content.push({ type: "text", text: `Photo ${index}:` })
@@ -112,10 +113,8 @@ export const classifyPhotos = async (photos, { model = PHOTO_ORDER_MODEL, aiCont
         const { output } = await generate({
             model: observeLanguageModel(openai(model), { ...aiContext, traceName: "property_photo_order" }),
             output: Output.object({ schema: LABELS_SCHEMA }),
-            // Reasoning models take no temperature.
-            ...(isReasoningModel(model)
-                ? { providerOptions: { openai: { reasoningEffort: "low" } } }
-                : { temperature: 0 }),
+            // GPT-6 models take no temperature; labelling needs no reasoning.
+            providerOptions: { openai: { reasoningEffort: "none" } },
             system: SYSTEM_PROMPT,
             messages: [{ role: "user", content }],
             abortSignal: AbortSignal.timeout(LLM_TIMEOUT_MS),

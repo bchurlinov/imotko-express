@@ -86,7 +86,7 @@ describe("REVIEW_SCHEMA", () => {
 })
 
 describe("reviewProperty", () => {
-    test("passes at most REVIEW_MAX_PHOTOS images to gpt-5 with low reasoning effort and no temperature", async () => {
+    test("passes at most REVIEW_MAX_PHOTOS images to gpt-6.1-terra with medium reasoning effort and no temperature", async () => {
         const { generate, calls } = generating()
         const result = await reviewProperty(
             { listing: toReviewListing(property), photoUrls: urls(REVIEW_MAX_PHOTOS + 2) },
@@ -103,8 +103,8 @@ describe("reviewProperty", () => {
         assert.equal(images.length, REVIEW_MAX_PHOTOS)
         assert.equal(String(images[0].image), "https://cdn.example.test/0.webp")
         assert.ok(message.content.some(part => part.type === "text" && part.text.includes('"price": 2000')))
-        assert.equal(options.model.modelId, "gpt-5")
-        assert.equal(options.providerOptions.openai.reasoningEffort, "low")
+        assert.equal(options.model.modelId, "gpt-6.1-terra")
+        assert.equal(options.providerOptions.openai.reasoningEffort, "medium")
         assert.equal("temperature" in options, false)
         assert.ok(options.abortSignal instanceof AbortSignal)
     })

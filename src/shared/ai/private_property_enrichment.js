@@ -127,13 +127,16 @@ ${toAttributePromptList(getEligibleAttributeKeys(body.type))}
 export const enrichPrivateProperty = async (body, aiContext, { generate = generateText } = {}) => {
     try {
         const { output } = await generate({
-            model: observeLanguageModel(openai("gpt-5"), { ...aiContext, traceName: "private_property_enrichment" }),
+            model: observeLanguageModel(openai("gpt-6.1-terra"), {
+                ...aiContext,
+                traceName: "private_property_enrichment",
+            }),
             output: Output.object({ schema: PRIVATE_ENRICHMENT_SCHEMA }),
-            // gpt-5 is a reasoning model: no temperature.
-            providerOptions: { openai: { reasoningEffort: "low" } },
+            // A reasoning model: no temperature.
+            providerOptions: { openai: { reasoningEffort: "medium" } },
             system: SYSTEM,
             prompt: buildPrivateEnrichmentPrompt(body),
-            abortSignal: AbortSignal.timeout(120_000),
+            abortSignal: AbortSignal.timeout(180_000),
         })
 
         const name = mapLocales(output.name, title => clampTitle(stripContactDetails(title)))

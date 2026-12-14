@@ -56,12 +56,12 @@ describe("buildPrivateEnrichmentPrompt", () => {
 })
 
 describe("enrichPrivateProperty", () => {
-    test("calls gpt-5 with low reasoning effort and no temperature", async () => {
+    test("calls gpt-6.1-terra with medium reasoning effort and no temperature", async () => {
         const { generate, calls } = generating(modelOutput())
         await enrichPrivateProperty(body, { sessionId: "property-p1" }, { generate })
 
-        assert.equal(calls[0].model.modelId, "gpt-5")
-        assert.deepEqual(calls[0].providerOptions, { openai: { reasoningEffort: "low" } })
+        assert.equal(calls[0].model.modelId, "gpt-6.1-terra")
+        assert.deepEqual(calls[0].providerOptions, { openai: { reasoningEffort: "medium" } })
         assert.equal("temperature" in calls[0], false)
     })
 
@@ -93,12 +93,12 @@ describe("enrichPrivateProperty", () => {
         assert.equal(result.descriptionTr, "<p>Villa.</p>")
     })
 
-    test("gives the model call a 120 second abort signal", async () => {
+    test("gives the model call a 180 second abort signal", async () => {
         const { generate, calls } = generating(modelOutput())
         const timeout = mock.method(AbortSignal, "timeout")
         await enrichPrivateProperty(body, {}, { generate })
 
-        assert.deepEqual(timeout.mock.calls[0].arguments, [120_000])
+        assert.deepEqual(timeout.mock.calls[0].arguments, [180_000])
         assert.ok(calls[0].abortSignal instanceof AbortSignal)
     })
 

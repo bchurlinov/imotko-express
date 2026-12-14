@@ -195,7 +195,7 @@ export const enrichPropertyOnCreate = async (body, aiContext, { generate = gener
         const existingAttributes = getExistingAttributes(body)
 
         const { output } = await generate({
-            model: observeLanguageModel(openai("gpt-4o"), {
+            model: observeLanguageModel(openai("gpt-6-luna"), {
                 ...aiContext,
                 traceName: "property_enrichment",
             }),
@@ -271,7 +271,8 @@ ${toAttributePromptList(eligibleAttributeKeys)}
 - Use numeric values only when explicitly stated or strongly clear from the title/description.
 - Use null when unknown.
 `,
-            temperature: 0,
+            // GPT-6 models take no temperature; translation needs no reasoning.
+            providerOptions: { openai: { reasoningEffort: "none" } },
             abortSignal: AbortSignal.timeout(120_000),
         })
 
