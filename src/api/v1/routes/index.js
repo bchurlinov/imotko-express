@@ -11,7 +11,12 @@ import clientRouter from "./client/client.routes.js"
 import uploadsRouter from "./uploads/uploads.routes.js"
 import aiRouter from "./ai/ai.routes.js"
 import internalRouter from "./internal/internal.routes.js"
+import { createMcpRouter } from "./mcp/mcp.routes.js"
+import { createRateLimitStore } from "#config/rateLimit.config.js"
+import prisma from "#database/client.js"
 import { attachClientCapabilities } from "#middlewares/client_capabilities.js"
+import { createMcpReads } from "#services/mcp/mcp_reads.service.js"
+import { createReadOnlyDb } from "#services/mcp/read_only_db.js"
 
 /**
  * Initialize API routes
@@ -33,4 +38,11 @@ export default app => {
     app.use("/api/v1/inquiries", inquiriesRouter)
     app.use("/api/v1/chat", chatRouter)
     app.use("/api/v1/admin/chat", adminChatRouter)
+    app.use(
+        "/mcp",
+        createMcpRouter({
+            reads: createMcpReads({ db: createReadOnlyDb(prisma) }),
+            createStore: () => createRateLimitStore("mcp"),
+        })
+    )
 }
