@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { afterEach, test } from "node:test"
 import prisma from "#database/client.js"
-import { getUserSearchesService } from "./users_searches.service.js"
+import { createUserSearchService, getUserSearchesService } from "./users_searches.service.js"
 
 const originals = {
     userFindUnique: prisma.user.findUnique,
@@ -52,4 +52,20 @@ test("callers with the capability get every saved search with no extra query", a
 
     assert.equal(calls.findMany.length, 1)
     assert.deepEqual(calls.count[0].where, { clientId: "client_1" })
+})
+
+test("a new search is saved for the user in the URL, whatever email the body holds", async () => {
+    const lookups = []
+    prisma.user.findUnique = async query => {
+        lookups.push(query.where)
+        return null
+    }
+    const error = console.error
+    console.error = () => {}
+    try {
+        await assert.rejects(createUserSearchService("user_1", { email: "victim@x.mk", queryString: "a=1" }))
+    } finally {
+        console.error = error
+    }
+    assert.deepEqual(lookups, [{ id: "user_1" }])
 })

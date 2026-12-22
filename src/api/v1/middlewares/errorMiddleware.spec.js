@@ -47,3 +47,23 @@ test("answers errors on requests whose JSON body was already read", async t => {
         await app.close()
     }
 })
+
+const messageFor = async (t, error) => {
+    silenceLogging(t)
+    let body
+    const res = { locals: {}, status: () => res, json: value => (body = value) }
+    await errorMiddleware(error, { method: "GET", url: "/", headers: {} }, res, () => {})
+    return body.message
+}
+
+test("hides the text of unexpected crashes", async t => {
+    const prismaError = Object.assign(new Error("Invalid `prisma.user.findUnique()` at db.internal"), { code: "P1001" })
+    assert.equal(await messageFor(t, prismaError), "Something went wrong")
+    assert.equal(await messageFor(t, new TypeError("Cannot read properties of undefined")), "Something went wrong")
+})
+
+test("keeps the messages our own code writes", async t => {
+    assert.equal(await messageFor(t, new Error("Failed to load agencies.")), "Failed to load agencies.")
+    assert.equal(await messageFor(t, createError(500, "Failed to load user searches")), "Failed to load user searches")
+    assert.equal(await messageFor(t, createError(404, "Property not found")), "Property not found")
+})

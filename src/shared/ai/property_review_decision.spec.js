@@ -257,3 +257,11 @@ describe("resolvePrice", () => {
         assert.deepEqual(PRICE_SANITY_PER_SQUARE_METER, [1, 500])
     })
 })
+
+test("a listing with pictures that are not our own uploads goes to an admin", () => {
+    const input = { property: property(), review: review(), textOk: true, autoApproveEnabled: true, now: NOW }
+    assert.equal(decideReview(input).decision, "approved")
+    const held = decideReview({ ...input, imagesVerified: false })
+    assert.equal(held.decision, "needs_review")
+    assert.deepEqual(held.reasons, ["images_not_verified"])
+})

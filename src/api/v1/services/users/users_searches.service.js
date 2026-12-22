@@ -12,24 +12,25 @@ import { PropertyLocationDictionary, PropertyCategoryDictionary } from "#diction
 
 /**
  * Create a new client search
- * @param {string} _userId - User ID (not used, email from body is used instead)
+ * @param {string} userId - User ID from the URL, already checked against the token by requireSelfUser
  * @param {object} body - Search data
- * @param {string} body.email - User email
+ * @param {string} [body.email] - Still sent by the app, ignored (see below)
  * @param {Array<{label: string, value: string}>} body.filters - Search filters array
  * @param {string} body.queryString - Query string for the search URL
  * @param {object} body.params - Search parameters (location, listingType, category, subCategory, etc.)
  * @param {string} [body.locale] - Preferred locale for title generation (defaults to 'mk')
  * @returns {Promise<ApiResponse<UserSearch>>}
  */
-export const createUserSearchService = async (_userId, body) => {
+export const createUserSearchService = async (userId, body) => {
     try {
-        const { email, filters, queryString, params, preferences } = body
+        const { filters, queryString, params, preferences } = body
 
-        if (!email) throw createError(400, "Email is required")
         if (!queryString) throw createError(400, "Query string is required")
 
+        // SECURITY: the account comes from the checked user id, never from body.email. The email in the body let any
+        // signed-in user save searches and turn on listing alerts for someone else's account.
         const user = await prisma.user.findUnique({
-            where: { email },
+            where: { id: userId },
             include: { client: true },
         })
 

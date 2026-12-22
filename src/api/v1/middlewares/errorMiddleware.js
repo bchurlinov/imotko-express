@@ -1,9 +1,30 @@
 import { logEvents } from "./logger.js"
 import morgan from "morgan"
 import chalk from "chalk"
+import createError from "http-errors"
 
 // Define a custom Morgan format for errors
 morgan.token("errorMessage", (req, res) => res.locals.errorMessage || "No Error Message")
+
+const GENERIC_MESSAGE = "Something went wrong"
+
+/**
+ * The message a client may see.
+ *
+ * SECURITY: unexpected crashes (Prisma, network and JavaScript errors) carry internals such as table names, queries,
+ * hosts and file paths, and they were sent to the client as they were. The full text still goes to the logs. Messages
+ * our own code writes (createError(...) or a plain new Error("Failed to load ...")) are unchanged, because the app
+ * shows some of them.
+ * @param {Error & { status?: number, code?: string }} error - Error object
+ * @param {number} status - Response status
+ * @returns {string} Message for the response body
+ */
+const toClientMessage = (error, status) => {
+    if (!error.message) return GENERIC_MESSAGE
+    if (status < 500 || process.env.NODE_ENV === "development") return error.message
+    const isOwnError = createError.isHttpError(error) || (error.constructor === Error && !error.code)
+    return isOwnError ? error.message : GENERIC_MESSAGE
+}
 
 /**
  * Error handling middleware
@@ -23,7 +44,7 @@ export const errorMiddleware = async (error, req, res, next) => {
     if (res.destroyed || error?.type === "request.aborted") return
 
     const status = error.status || 500 // Default to 500 if no status provided
-    const message = error.message || "Something went wrong" // Default error message
+    const message = error.message || GENERIC_MESSAGE // Full text, for the logs only
     const errors = error.errors || null // Details for validation or specific errors
     const stack = process.env.NODE_ENV === "development" ? error.stack : undefined // Stack trace in development
 
@@ -55,7 +76,7 @@ export const errorMiddleware = async (error, req, res, next) => {
     // Return the standardized error response
     res.status(status).json({
         status,
-        message,
+        message: toClientMessage(error, status),
         ...(errors && { errors }), // Include detailed errors if available
         ...(stack && { stack }), // Include stack trace in development
     })

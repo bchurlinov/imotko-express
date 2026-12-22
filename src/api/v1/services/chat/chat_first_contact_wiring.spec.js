@@ -165,6 +165,19 @@ test("releasing a verified sender's held messages hands over each delivered one"
     assert.deepEqual(tracked, ["m1"])
 })
 
+test("held messages stay held in a closed or blocked conversation", async () => {
+    let where
+    prisma.user.findUnique = async () => ({ messagingFlagged: false })
+    prisma.message.findMany = async query => {
+        where = query.where
+        return []
+    }
+
+    await releasePendingForUser("u1")
+
+    assert.deepEqual(where.conversation, { closedAt: null, participants: { none: { blockedAt: { not: null } } } })
+})
+
 test("admin approval of the first held message is handed over", async () => {
     prisma.$transaction = async fn =>
         fn(

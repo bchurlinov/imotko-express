@@ -20,6 +20,7 @@ import { notifyTemplates } from "#utils/templates_revalidation.js"
 import { captureServerEvent } from "#shared/ai/posthog_server.js"
 import { reviewProperty, toReviewListing } from "#shared/ai/property_review.js"
 import { decideReview } from "#shared/ai/property_review_decision.js"
+import { areImagesVerified } from "./image_integrity.js"
 import { redisErrorFields } from "../facebook-property-publication/logger.js"
 import { redisTlsOptions } from "../facebook-property-publication/redis_url.js"
 import { loadPropertyAiWorkerConfig } from "./config.js"
@@ -109,7 +110,7 @@ export async function startPropertyAiWorker({
                     },
                     aiContext
                 ),
-            decide: decideReview,
+            decide: input => decideReview({ ...input, imagesVerified: areImagesVerified(input.property) }),
             autoApproveEnabled: config.autoApproveEnabled,
             requestApproval,
             track: (event, properties) => captureServerEvent({ distinctId: "system", event, properties }),

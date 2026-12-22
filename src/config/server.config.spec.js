@@ -2,9 +2,9 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import { DEFAULT_TRUST_PROXY_HOPS, isDebugIpRouteEnabled, resolveTrustProxyHops } from "./server.config.js"
 
-test("trust proxy hops default to the Railway value when unset", () => {
+test("trust proxy hops default to the one proxy on our VPS when unset", () => {
     assert.equal(resolveTrustProxyHops({}), DEFAULT_TRUST_PROXY_HOPS)
-    assert.equal(DEFAULT_TRUST_PROXY_HOPS, 2)
+    assert.equal(DEFAULT_TRUST_PROXY_HOPS, 1)
 })
 
 test("trust proxy hops read a whole number from the environment", () => {

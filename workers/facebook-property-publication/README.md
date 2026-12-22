@@ -28,17 +28,17 @@ Base64 that decodes to exactly 32 bytes; `META_GRAPH_API_VERSION` must look
 like `v24.0`; and `PUBLIC_APP_URL` must be an HTTPS origin. Do not configure
 Upstash REST credentials or Meta OAuth application credentials in this worker.
 
-## Railway
+## Hosting
 
-Create a second Railway service from the same repository as Express. Configure
-one replica, custom start command `pnpm worker:facebook`, automatic restart,
-and no public domain. Give it the five required variables and the shared
+The worker runs on our own VPS as the Dokploy app
+`imotko-express-facebook-worker`, from the same image as the API. Keep one
+replica, stop-first updates, automatic restart and no public domain. Its start
+command and stop settings are in the web repo's `docs/vps-operations-guide.md`. Give it the five required variables and the shared
 database-pool settings, plus the same PostgreSQL and Upstash TCP endpoints as
 the producer. Do not give it Upstash REST or Meta OAuth app credentials.
 
 After deployment, wait for the `facebook_worker_started` event before enabling
-the test producer. This runbook describes the required configuration; it does
-not claim that a Railway service or live Meta deployment has been performed.
+the test producer.
 
 ## Test-mode safety
 

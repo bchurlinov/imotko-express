@@ -23,6 +23,10 @@ const normalizeLocationId = id => (id ? id.replace(/^skopje-/, "") : id)
 
 // Nightly (short-term) prices must never be averaged with sale or monthly prices, for any caller.
 export const PRICE_STATS_LISTING_TYPES = ["for_sale", "for_rent"]
+// SECURITY: these endpoints are public. They used to send error.message, which for a failed query holds SQL, table names
+// and the database host. The real error is still logged in each catch below; the caller only learns that it failed.
+const ANALYTICS_FAILED = "Something went wrong"
+
 const UNSUPPORTED_LISTING_TYPE = { success: false, status: 400, error: "unsupportedListingType" }
 const isUnsupportedListingType = listingType => Boolean(listingType) && !PRICE_STATS_LISTING_TYPES.includes(listingType)
 const priceStatsListingTypesSql = alias =>
@@ -162,7 +166,7 @@ export const getPriceTrendsService = async (params = {}) => {
         return { success: true, data: dataWithYoY }
     } catch (error) {
         console.error("getPriceTrendsService error:", error)
-        return { success: false, error: error.message }
+        return { success: false, error: ANALYTICS_FAILED }
     }
 }
 
@@ -260,7 +264,7 @@ export const getPricePerSqmService = async (params = {}) => {
         return { success: true, data: formattedResults }
     } catch (error) {
         console.error("getPricePerSqmService error:", error)
-        return { success: false, error: error.message }
+        return { success: false, error: ANALYTICS_FAILED }
     }
 }
 
@@ -335,7 +339,7 @@ export const getDemandAnalyticsService = async (params = {}) => {
         return { success: true, data: results }
     } catch (error) {
         console.error("getDemandAnalyticsService error:", error)
-        return { success: false, error: error.message }
+        return { success: false, error: ANALYTICS_FAILED }
     }
 }
 
@@ -383,7 +387,7 @@ export const getPropertyViewsService = async (propertyId, range = "1y") => {
         }
     } catch (error) {
         console.error("getPropertyViewsService error:", error)
-        return { success: false, error: error.message }
+        return { success: false, error: ANALYTICS_FAILED }
     }
 }
 
@@ -397,6 +401,6 @@ export const refreshAnalyticsViewsService = async () => {
         return { success: true }
     } catch (error) {
         console.error("refreshAnalyticsViewsService error:", error)
-        return { success: false, error: error.message }
+        return { success: false, error: ANALYTICS_FAILED }
     }
 }

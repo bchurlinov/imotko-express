@@ -14,6 +14,7 @@ Object.assign(process.env, {
 const { default: router } = await import("./users.routes.js")
 const { requireChatAdmin, resolveChatViewer } = await import("#middlewares/resolveChatViewer.js")
 const { verifySupabaseToken } = await import("#middlewares/verifySupabaseToken.js")
+const { requireSelfUser } = await import("#middlewares/requireSelfUser.js")
 const { findOrCreateUserController, toFindOrCreateUserInput } = await import("#controllers/users/users.controller.js")
 
 const createUserRoute = () =>
@@ -78,4 +79,14 @@ test("POST /users/create-user answers 400 when the token has no email", async ()
     })
 
     assert.equal(status, 400)
+})
+
+test("every favorites and searches route checks the token, then that the id is the caller's own", () => {
+    const routes = router.stack.filter(layer => /\/:id\/(favorites|searches)/.test(layer.route?.path ?? ""))
+
+    assert.equal(routes.length, 6)
+    for (const { route } of routes) {
+        const handlers = route.stack.map(layer => layer.handle)
+        assert.deepEqual(handlers.slice(0, 2), [verifySupabaseToken, requireSelfUser], route.path)
+    }
 })

@@ -1,8 +1,14 @@
-const SUPABASE_URL = "https://oemjvahdgigmzhfklwxu.supabase.co"
-const SUPABASE_ANON_KEY =
-    "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im9lbWp2YWhkZ2lnbXpoZmtsd3h1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NDMwNjkzMTUsImV4cCI6MjA1ODY0NTMxNX0.PSdh4YQrRANScphMZnBXBS5r2S3FN9Nh9mat94IN9X4"
-const EMAIL = "bchurlinov@hotmail.com"
-const PASSWORD = "test123"
+import "dotenv/config"
+
+// SECURITY: the login used to be written in this file. The repository is public, so anyone could sign in with it. The
+// values now come from the environment. Removing them here does not remove them from git history: that account's password
+// has to be changed too.
+const { SUPABASE_URL, SUPABASE_ANON_KEY, TEST_USER_EMAIL: EMAIL, TEST_USER_PASSWORD: PASSWORD } = process.env
+
+if (!SUPABASE_URL || !SUPABASE_ANON_KEY || !EMAIL || !PASSWORD) {
+    console.error("Set SUPABASE_URL, SUPABASE_ANON_KEY, TEST_USER_EMAIL and TEST_USER_PASSWORD first")
+    process.exit(1)
+}
 
 async function getToken() {
     try {

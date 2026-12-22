@@ -86,6 +86,7 @@ describe("STORED_PROPERTY_SELECT", () => {
             agency: { select: { status: true } },
             status: true,
             photos: true,
+            propertyPlan: true,
             district: true,
             propertyLocation: { select: { name: true, parent: { select: { name: true } } } },
             subcategory: { select: { value: true } },
@@ -148,6 +149,17 @@ describe("enrichStoredProperty", () => {
             enrichStoredProperty({ ...storedProperty, agencyId: "a1" }, aiContext, failing.deps),
             /model down/
         )
+    })
+
+    test("a private seller's phone number does not come back when the cleaned address is empty", async () => {
+        const deps = { enrichPrivate: async () => ({ ...enriched, address: "" }), enrichAgency: async () => ({ ...enriched, address: "" }) }
+        const listing = { ...storedProperty, address: "Водно 070 123 456" }
+
+        const priv = await enrichStoredProperty({ ...listing, clientId: "c1" }, aiContext, deps)
+        const agency = await enrichStoredProperty({ ...listing, agencyId: "a1" }, aiContext, deps)
+
+        assert.equal(priv.address, "Водно")
+        assert.equal(agency.address, "Водно 070 123 456")
     })
 
     test("patch sets aiStatus DONE for agency and private", async () => {

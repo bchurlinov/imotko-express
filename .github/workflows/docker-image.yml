@@ -45,8 +45,6 @@ jobs:
             - uses: docker/build-push-action@v6
               with:
                   context: .
-                  # Not named `Dockerfile`: Railway auto-switches to any root Dockerfile, and Railway must keep its
-                  # current build while it is the fallback.
                   file: Dockerfile.vps
                   platforms: linux/amd64
                   push: true

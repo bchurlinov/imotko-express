@@ -1,9 +1,11 @@
 # Global rate limit: how to turn it on
 
+> Express runs only on our own VPS (Dokploy). Railway is no longer used.
+
 ## Why it was off
 
 The global limiter (250 requests / 15 min per IP, 500 per signed-in user) used to run only when `ENV=production`.
-`ENV` was never set on Railway or the Dokploy VPS, so production has had no global limit.
+`ENV` was never set on the server, so production has had no global limit.
 
 Setting `ENV=production` alone would have broken things: imotko (web) and imotko-templates call Express from the
 server, from a few shared Vercel IPs, on behalf of every visitor. All of them would share one anonymous bucket and
@@ -35,15 +37,14 @@ Generate once: `openssl rand -hex 32`. Same value everywhere.
 
 | Where | Variable | Value |
 | --- | --- | --- |
-| Railway (Express) | `INTERNAL_API_SECRET` | the secret |
 | Dokploy (Express) | `INTERNAL_API_SECRET` | the secret |
 | Vercel imotko (Production; Preview only if it calls prod Express) | `INTERNAL_API_SECRET` | the secret |
 | Vercel imotko-templates (Production) | `INTERNAL_API_SECRET` | the secret |
-| Railway / Dokploy (Express) | `RATE_LIMIT_ENABLED` | `true`, last step only |
+| Dokploy (Express) | `RATE_LIMIT_ENABLED` | `true`, last step only |
 
 ## Rollout order
 
-1. Deploy this Express code to Railway and Dokploy with `INTERNAL_API_SECRET` set and **no** `RATE_LIMIT_ENABLED`.
+1. Deploy this Express code to Dokploy with `INTERNAL_API_SECRET` set and **no** `RATE_LIMIT_ENABLED`.
    Behaviour is unchanged.
 2. Set `INTERNAL_API_SECRET` on both Vercel projects and deploy imotko and imotko-templates. They now send the
    header; Express ignores it while the limiter is off.

@@ -14,6 +14,29 @@ import { HIDDEN_AGENCY_IDS, isHiddenAgency } from "#config/hiddenAgencies.config
  */
 
 /**
+ * SECURITY: /agencies and /agencies/:id are public, and both returned the whole Agency row. These fields are internal
+ * (billing plan, credit balance, owner account, notification setting) and no app version shows them. Everything the app
+ * reads, tax number included, is still returned.
+ */
+const INTERNAL_AGENCY_FIELDS = {
+    credits: true,
+    plan: true,
+    planUntil: true,
+    owner: true,
+    ownerId: true,
+    emailNotificationsEnabled: true,
+}
+
+// SECURITY: limit comes from a public URL. Without a maximum one request could load every agency.
+const DEFAULT_AGENCIES_LIMIT = 50
+const MAX_AGENCIES_LIMIT = 200
+
+const toAgenciesLimit = value => {
+    const limit = Number.parseInt(value, 10)
+    return limit > 0 ? Math.min(limit, MAX_AGENCIES_LIMIT) : DEFAULT_AGENCIES_LIMIT
+}
+
+/**
  * Get agency details by agency ID
  * @param {string} agencyId - Agency ID
  * @returns {Promise<ApiResponse<AgencyWithRelations>>}
@@ -29,6 +52,7 @@ export const getAgencyService = async agencyId => {
 
         const agency = await prisma.agency.findUnique({
             where: { id: agencyId },
+            omit: INTERNAL_AGENCY_FIELDS,
         })
         return {
             data: agency,
@@ -47,14 +71,16 @@ export const getAgencyService = async agencyId => {
  */
 export const getAgenciesService = async (params = {}) => {
     try {
-        const { limit = 50, shuffled = false } = params
+        const { shuffled = false } = params
+        const limit = toAgenciesLimit(params.limit)
 
         const queryParams = {
             where: {
                 status: AgencyApprovalStatus.APPROVED,
                 ...(HIDDEN_AGENCY_IDS.length ? { id: { notIn: HIDDEN_AGENCY_IDS } } : {}),
             },
-            take: parseInt(limit, 10),
+            omit: INTERNAL_AGENCY_FIELDS,
+            take: limit,
             orderBy: {
                 createdAt: "desc",
             },

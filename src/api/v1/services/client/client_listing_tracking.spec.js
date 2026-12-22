@@ -3,8 +3,10 @@ import test from "node:test"
 import { afterClientListingCreated, readExpressRequestContext, scheduleClientListingConversions } from "./client_listing_tracking.service.js"
 
 const property = { id: "p1", listingType: "for_sale", type: "flat" }
+// ip is what Express resolved; the first X-Forwarded-For entry is written by the caller and must be ignored.
 const req = {
     headers: {},
+    ip: "1.1.1.1",
     get: name => ({ "user-agent": "okhttp/4.12", "x-forwarded-for": "9.9.9.9, 1.1.1.1" })[name],
 }
 
@@ -33,7 +35,7 @@ test("the app's context has the ip and user agent but no browser cookies", () =>
     assert.deepEqual(readExpressRequestContext(req), {
         fbp: null,
         fbc: null,
-        clientIpAddress: "9.9.9.9",
+        clientIpAddress: "1.1.1.1",
         clientUserAgent: "okhttp/4.12",
         eventSourceUrl: null,
     })

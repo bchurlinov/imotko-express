@@ -29,8 +29,11 @@ export const encodeHeader = (value = "") => {
 }
 
 export const encodeAddress = (address = "") => {
-    const match = String(address).match(/^\s*(.*?)\s*<([^>]+)>\s*$/)
-    if (!match || !match[1]) return String(address).trim()
+    // SECURITY: a line break starts a new mail header, so an address holding one could add its own Bcc or body. Callers
+    // validate addresses today; this keeps the builder safe if a new caller does not.
+    const text = String(address).replace(/[\r\n]+/g, " ")
+    const match = text.match(/^\s*(.*?)\s*<([^>]+)>\s*$/)
+    if (!match || !match[1]) return text.trim()
     const name = match[1].replace(/^"|"$/g, "")
     return `${PRINTABLE_ASCII.test(name) ? `"${quoteParam(name)}"` : encodeHeader(name)} <${match[2]}>`
 }

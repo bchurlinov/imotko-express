@@ -19,3 +19,8 @@ spec
 src/logs
 supabase_backup.sql
 *.md
+
+# SECURITY: local helpers that print access tokens (admin_token.js even a service_role one). Nothing on the server runs
+# them, so they stay out of the production image.
+scripts/get-token.js
+scripts/admin_token.js

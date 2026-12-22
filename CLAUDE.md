@@ -124,6 +124,12 @@ Request validation uses `express-validator`:
 4. `cors()` - CORS configuration
 5. Cookie parser with JWT secret
 
+## Hosting
+
+The API and all workers run on our own private VPS: Dokploy, with Traefik as the only proxy in front of the app. **Railway is no longer used.** Do not add Railway settings or assume its proxies, replicas or environment.
+- `TRUST_PROXY_HOPS` is 1 (Traefik -> app), which is also the default in `src/config/server.config.js`. A wrong value lets callers fake their IP or puts every visitor under one rate limit.
+- Image: `Dockerfile.vps`. Server guide: `docs/vps-operations-guide.md` in the web repo (`../imotko`).
+
 ## Environment Configuration
 
 Required environment variables (see .env.example for full list):

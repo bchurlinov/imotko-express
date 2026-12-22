@@ -1,7 +1,8 @@
 import { Router } from "express"
 import { query, param } from "express-validator"
 import { validateRequest } from "#middlewares/validate_request.js"
-import { verifySupabaseToken } from "#middlewares/verifySupabaseToken.js"
+import { requireChatAdmin, resolveChatViewer } from "#middlewares/resolveChatViewer.js"
+import { chatErrorResponder } from "#controllers/chat/chat_response.js"
 import {
     getPriceTrendsController,
     getPricePerSqmController,
@@ -78,7 +79,9 @@ router.get(
     getPropertyViewsController
 )
 
-// POST /api/v1/analytics/refresh (admin only - requires authentication)
-router.post("/refresh", verifySupabaseToken, refreshAnalyticsController)
+// POST /api/v1/analytics/refresh (admin only)
+// SECURITY: this rebuilds every analytics view, which is heavy work for the database. It was documented as admin only but
+// checked just for a valid token, so any signed-in user could run it in a loop. The scheduled refresh does not use it.
+router.post("/refresh", resolveChatViewer, requireChatAdmin, refreshAnalyticsController, chatErrorResponder)
 
 export default router

@@ -323,7 +323,8 @@ export const deleteUserService = async (userId, actor, authenticatedSupabaseUser
         const { error: supabaseError } = await supabaseAdmin.auth.admin.deleteUser(supabaseUserId)
         if (supabaseError) {
             console.error("[deleteUserService] Supabase deletion failed:", supabaseError)
-            throw createError(500, `Failed to delete user from authentication service: ${supabaseError.message}`)
+            // SECURITY: the provider's own text stays in the log line above, it is not for the client.
+            throw createError(500, "Failed to delete user from authentication service")
         }
 
         supabaseDeleted = true

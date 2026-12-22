@@ -12,7 +12,14 @@ export const releasePendingForUser = async userId => {
     const user = await prisma.user.findUnique({ where: { id: userId }, select: { messagingFlagged: true } })
     if (!user || user.messagingFlagged) return 0
     const pending = await prisma.message.findMany({
-        where: { senderUserId: userId, status: MessageStatus.PENDING_REVIEW, requiresAdminReview: false },
+        where: {
+            senderUserId: userId,
+            status: MessageStatus.PENDING_REVIEW,
+            requiresAdminReview: false,
+            // SECURITY: a message can wait here while the other side blocks the sender or an admin closes the chat.
+            // Sending checks both, releasing did not, so the blocked person still got the message, email and push.
+            conversation: { closedAt: null, participants: { none: { blockedAt: { not: null } } } },
+        },
         orderBy: { createdAt: "asc" },
         select: { id: true },
     })

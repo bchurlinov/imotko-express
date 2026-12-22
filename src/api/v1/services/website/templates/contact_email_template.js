@@ -1,3 +1,19 @@
+import { escapeHtml } from "#services/chat/chat_format.js"
+
+/**
+ * SECURITY: only http(s) addresses become a link. The base comes from the agency's profile and the rest from the form, so
+ * a javascript: or data: address must never reach href.
+ * @param {string | null | undefined} value - Property URL
+ * @returns {string | null} Escaped URL, or null when it cannot be a link
+ */
+const toSafeHref = value => {
+    try {
+        return ["http:", "https:"].includes(new URL(value).protocol) ? escapeHtml(value) : null
+    } catch {
+        return null
+    }
+}
+
 /**
  * Creates HTML email template for agency contact form
  * @param {Object} data - Form data
@@ -13,7 +29,18 @@
  * @returns {string} HTML email content
  */
 export function createContactEmailTemplate(data, agency) {
-    const { name, email, phone, subject, message, propertyId, propertyUrl, propertyName } = data
+    // SECURITY: these values come from a public form and end up inside the agency's email. Unescaped, a visitor could add
+    // their own HTML (a fake login button, a hidden image) to a message that arrives from Imotko's own address.
+    const [name, email, phone, subject, message, propertyId, propertyName] = [
+        data.name,
+        data.email,
+        data.phone,
+        data.subject,
+        data.message,
+        data.propertyId,
+        data.propertyName,
+    ].map(escapeHtml)
+    const propertyUrl = toSafeHref(data.propertyUrl)
 
     return `
 <!DOCTYPE html>

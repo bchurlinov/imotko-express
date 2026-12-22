@@ -1,3 +1,5 @@
+import { escapeHtml } from "#services/chat/chat_format.js"
+
 /**
  * Creates HTML email template for agency property appraisal/valuation request
  * @param {Object} data - Form data
@@ -14,7 +16,18 @@
  * @returns {string} HTML email content
  */
 export function createAppraisalEmailTemplate(data, agency) {
-    const { name, email, phone, message, location, price, category, propertyType, helpWith } = data
+    // SECURITY: these values come from a public form and end up inside the agency's email. Unescaped, a visitor could add
+    // their own HTML (a fake login button, a hidden image) to a message that arrives from Imotko's own address.
+    const [name, email, phone, message, location, category, propertyType] = [
+        data.name,
+        data.email,
+        data.phone,
+        data.message,
+        data.location,
+        data.category,
+        data.propertyType,
+    ].map(escapeHtml)
+    const { price, helpWith } = data
 
     const helpWithLabels = {
         selling: "Продажба",
@@ -22,7 +35,7 @@ export function createAppraisalEmailTemplate(data, agency) {
         renting: "Изнајмување",
     }
 
-    const helpWithLabel = helpWith ? (helpWithLabels[helpWith] ?? helpWith) : null
+    const helpWithLabel = helpWith ? (helpWithLabels[helpWith] ?? escapeHtml(helpWith)) : null
 
     const formattedPrice = price
         ? new Intl.NumberFormat("mk-MK", { style: "currency", currency: "EUR", maximumFractionDigits: 0 }).format(price)
@@ -299,7 +312,7 @@ export function createAppraisalEmailTemplate(data, agency) {
                                     <p style="margin:0;font-size:13px;color:#7b82a0;
                                                font-family:'Lato','Trebuchet MS',Verdana,Arial,sans-serif;
                                                mso-line-height-rule:exactly;line-height:18px;">
-                                        ${agency.name}
+                                        ${escapeHtml(agency.name)}
                                     </p>
                                 </td>
                                 `

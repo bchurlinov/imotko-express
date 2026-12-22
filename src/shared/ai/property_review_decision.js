@@ -50,7 +50,14 @@ const isPriceRestored = ({ price, aiReview }) => {
 }
 
 // `review` is null when the review call (or the text step before it) failed.
-export const decideReview = ({ property, review, textOk, autoApproveEnabled, now = new Date() }) => {
+export const decideReview = ({
+    property,
+    review,
+    textOk,
+    autoApproveEnabled,
+    imagesVerified = true,
+    now = new Date(),
+}) => {
     const record = {
         model: REVIEW_MODEL,
         reviewedAt: now.toISOString(),
@@ -94,6 +101,9 @@ export const decideReview = ({ property, review, textOk, autoApproveEnabled, now
     if ((Array.isArray(property.photos) ? property.photos.length : 0) > REVIEW_MAX_PHOTOS) {
         reasons.push("photos_not_all_reviewed")
     }
+    // SECURITY: a picture that is not one of our own uploads may differ from what the review saw, or change after it.
+    // An admin decides then (see areImagesVerified in the worker).
+    if (!imagesVerified) reasons.push("images_not_verified")
     for (const [flag, reason] of Object.entries(CONSISTENCY_REASONS)) {
         if (review.consistency[flag] !== true) reasons.push(reason)
     }

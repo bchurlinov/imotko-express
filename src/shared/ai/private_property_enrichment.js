@@ -155,7 +155,8 @@ export const enrichPrivateProperty = async (body, aiContext, { generate = genera
             descriptionEn: description.en,
             descriptionSq: description.sq,
             descriptionTr: description.tr,
-            address: address || body.address,
+            // SECURITY: the fallback is cleaned too. The raw address came back here when it held only a phone number.
+            address: address || stripContactDetails(body.address),
             ...mergeAttributes(body, output.attributes),
         }
     } catch (err) {

@@ -94,6 +94,13 @@ const toPropertyPatch = (currentProperty, enrichedBody) => {
     const descriptionSq = enrichedBody.descriptionSq || enrichedBody.description || currentProperty.description?.sq
     const descriptionTr = enrichedBody.descriptionTr || enrichedBody.description || currentProperty.description?.tr
 
+    // SECURITY: a private seller's contact details must not be public, buyers write through the chat. When nothing was
+    // left of the cleaned address, this used to put the original back, phone number included.
+    const currentAddress =
+        currentProperty.clientId && currentProperty.address
+            ? stripContactDetails(currentProperty.address)
+            : currentProperty.address
+
     return {
         name: {
             en: sanitizeServer(nameEn),
@@ -107,7 +114,7 @@ const toPropertyPatch = (currentProperty, enrichedBody) => {
             sq: sanitizeServer(descriptionSq),
             tr: sanitizeServer(descriptionTr),
         },
-        address: sanitizeServer(enrichedBody.address || currentProperty.address),
+        address: sanitizeServer(enrichedBody.address || currentAddress),
         attributes: getNextAttributes(currentProperty.attributes, enrichedBody),
         slug: slugifyText(enrichedBody.name || nameMk) || currentProperty.slug || "nedviznina",
         updatedAt: new Date(),
@@ -178,6 +185,8 @@ export const STORED_PROPERTY_SELECT = {
     agency: { select: { status: true } },
     status: true,
     photos: true,
+    // Checked before auto-approval, because the public page shows it (image_integrity.js in the worker)
+    propertyPlan: true,
     district: true,
     propertyLocation: { select: { name: true, parent: { select: { name: true } } } },
     subcategory: { select: { value: true } },

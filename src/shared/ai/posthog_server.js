@@ -1,6 +1,6 @@
 import { PostHog } from "posthog-node"
 
-// Express counterpart of the web's server client: copied AI observability and conversion events use it. Railway runs one long-lived
+// Express counterpart of the web's server client: copied AI observability and conversion events use it. The VPS runs one long-lived
 // process, so the client batches normally; flushes are fire-and-forget.
 let client
 

@@ -77,23 +77,43 @@ const router = Router()
 
 router.get("/configuration", domainRateLimit, attachAgencyFromReferer, agencyWebsiteConfigurationController)
 router.get("/agency-properties", domainRateLimit, attachAgencyFromReferer, getWebsiteAgencyPropertiesController)
+// SECURITY: these two forms are public and each submission sends an email to the agency. Without a maximum, one request
+// could carry up to 1 MB of text into that email. The limits are far above what a real visitor writes.
+const FORM_LIMITS = { short: 300, message: 10000 }
+// Measures the whole value. isLength checks a list item by item, so ["long", "long", ...] would get through.
+const maxLength = max => value => String(value ?? "").length <= max
+
 router.post(
     "/agency-contact",
     [
-        body("name").trim().notEmpty().withMessage("Name is required"),
-        body("email").optional().trim(),
+        body("name").trim().notEmpty().withMessage("Name is required").custom(maxLength(FORM_LIMITS.short)),
+        body("email").optional().trim().custom(maxLength(FORM_LIMITS.short)),
         body("phone")
             .trim()
             .notEmpty()
             .withMessage("Phone is required")
             .matches(/^[\+]?[(]?[0-9]{1,4}[)]?[-\s]?[(]?[0-9]{1,4}[)]?[-\s]?[0-9]{1,9}$/)
             .withMessage("Invalid phone number format"),
-        body("subject").optional().trim(),
-        body("message").optional().trim(),
+        body("subject").optional().trim().custom(maxLength(FORM_LIMITS.short)),
+        body("message").optional().trim().custom(maxLength(FORM_LIMITS.message)),
         body("property").optional().isObject().withMessage("Property must be an object"),
-        body("property.id").optional().isString().withMessage("Property ID must be an integer"),
-        body("property.slug").optional().isString().trim().withMessage("Property slug must be a string"),
-        body("property.name").optional().isString().trim().withMessage("Property name must be a string"),
+        body("property.id")
+            .optional()
+            .isString()
+            .withMessage("Property ID must be an integer")
+            .custom(maxLength(FORM_LIMITS.short)),
+        body("property.slug")
+            .optional()
+            .isString()
+            .trim()
+            .withMessage("Property slug must be a string")
+            .custom(maxLength(FORM_LIMITS.short)),
+        body("property.name")
+            .optional()
+            .isString()
+            .trim()
+            .withMessage("Property name must be a string")
+            .custom(maxLength(FORM_LIMITS.short * 4)),
     ],
     domainRateLimit,
     validateRequest,
@@ -104,20 +124,20 @@ router.post(
 router.post(
     "/agency-appraisal",
     [
-        body("name").trim().notEmpty().withMessage("Name is required"),
-        body("email").optional().trim(),
+        body("name").trim().notEmpty().withMessage("Name is required").custom(maxLength(FORM_LIMITS.short)),
+        body("email").optional().trim().custom(maxLength(FORM_LIMITS.short)),
         body("phone")
             .trim()
             .notEmpty()
             .withMessage("Phone is required")
             .matches(/^[\+]?[(]?[0-9]{1,4}[)]?[-\s]?[(]?[0-9]{1,4}[)]?[-\s]?[0-9]{1,9}$/)
             .withMessage("Invalid phone number format"),
-        body("message").optional().trim(),
-        body("location").optional().trim(),
+        body("message").optional().trim().custom(maxLength(FORM_LIMITS.message)),
+        body("location").optional().trim().custom(maxLength(FORM_LIMITS.short)),
         body("price").optional().isNumeric().withMessage("Price must be a number"),
-        body("category").optional().trim(),
-        body("propertyType").optional().trim(),
-        body("helpWith").optional().trim(),
+        body("category").optional().trim().custom(maxLength(FORM_LIMITS.short)),
+        body("propertyType").optional().trim().custom(maxLength(FORM_LIMITS.short)),
+        body("helpWith").optional().trim().custom(maxLength(FORM_LIMITS.short)),
     ],
     domainRateLimit,
     validateRequest,

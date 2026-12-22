@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# Build: docker build -f Dockerfile.vps -t imotko-express .  (named .vps so Railway keeps its own builder)
+# Build: docker build -f Dockerfile.vps -t imotko-express .
 
 # One image for both Dokploy apps:
 #   API    (default CMD)  node --experimental-transform-types src/app.js

@@ -44,6 +44,12 @@ describe("encodeAddress", () => {
     it("passes a bare address through", () => {
         assert.equal(encodeAddress(" user@example.com "), "user@example.com")
     })
+
+    it("strips line breaks so an address cannot add a header", () => {
+        for (const address of ["a@x.mk\r\nBcc: v@x.mk", "Ana <a@x.mk\r\nBcc: v@x.mk>"]) {
+            assert.doesNotMatch(encodeAddress(address), /[\r\n]/)
+        }
+    })
 })
 
 describe("buildRawEmail", () => {

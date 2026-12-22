@@ -23,8 +23,10 @@ import {
 } from "#controllers/users/users_search.controller.js"
 import { validateRequest } from "#middlewares/validate_request.js"
 import { verifySupabaseToken } from "#middlewares/verifySupabaseToken.js"
+import { requireSelfUser } from "#middlewares/requireSelfUser.js"
 import { requireChatAdmin, resolveChatViewer } from "#middlewares/resolveChatViewer.js"
-import { chatErrorResponder } from "#controllers/chat/chat_response.js"
+// chatResponse was missing here, so hitting the push token limit below threw a ReferenceError instead of sending a 429.
+import { chatErrorResponder, chatResponse } from "#controllers/chat/chat_response.js"
 import {
     registerPushTokenController,
     unregisterPushTokenController,
@@ -174,16 +176,18 @@ router.delete("/:id/notifications", resolveChatViewer, deleteAllNotificationsCon
 
 router.delete("/:id/notifications/:notificationId", resolveChatViewer, deleteNotificationController)
 
-router.post("/:id/favorites/:propertyId", verifySupabaseToken, propertyFavoriteController)
+// SECURITY: requireSelfUser is on every favorites and searches route because :id comes from the URL. With only the token
+// check, any signed-in user could read or change another person's favorites and saved searches.
+router.post("/:id/favorites/:propertyId", verifySupabaseToken, requireSelfUser, propertyFavoriteController)
 
-router.delete("/:id/favorites/:propertyId", verifySupabaseToken, propertyUnfavoriteController)
+router.delete("/:id/favorites/:propertyId", verifySupabaseToken, requireSelfUser, propertyUnfavoriteController)
 
-router.get("/:id/favorites", verifySupabaseToken, getPropertiesFavoritesController)
+router.get("/:id/favorites", verifySupabaseToken, requireSelfUser, getPropertiesFavoritesController)
 
-router.post("/:id/searches", verifySupabaseToken, createUserSearchController)
+router.post("/:id/searches", verifySupabaseToken, requireSelfUser, createUserSearchController)
 
-router.get("/:id/searches", verifySupabaseToken, getUserSearchesController)
+router.get("/:id/searches", verifySupabaseToken, requireSelfUser, getUserSearchesController)
 
-router.delete("/:id/searches/:searchId", verifySupabaseToken, deleteUserSearchController)
+router.delete("/:id/searches/:searchId", verifySupabaseToken, requireSelfUser, deleteUserSearchController)
 
 export default router

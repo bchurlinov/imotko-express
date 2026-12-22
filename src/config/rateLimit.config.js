@@ -4,7 +4,7 @@ import { getRedisClient } from "#config/redis.js"
 /**
  * Shared rate limit store factory.
  *
- * Without a shared store each Railway replica keeps its own in-memory counters,
+ * Without a shared store each app replica keeps its own in-memory counters,
  * so the effective limit is multiplied by the replica count and every redeploy
  * resets it to zero. Backing the limiters with Redis makes the limit hold
  * across replicas and survive restarts.

@@ -50,7 +50,7 @@ if (isDebugIpRouteEnabled()) {
 // Requests carrying a valid X-Imotko-Internal-Secret (imotko web, imotko-templates) are not limited.
 const limiter = createGlobalRateLimiter({ createStore: () => createRateLimitStore("global") })
 
-// Railway: 2 hops (default). Dokploy VPS: TRUST_PROXY_HOPS=1 (Traefik -> app).
+// One hop on our VPS (Traefik -> app). See server.config.js before changing it.
 app.set("trust proxy", resolveTrustProxyHops())
 
 // CORS runs before the rate limiter so 429 responses still carry CORS headers

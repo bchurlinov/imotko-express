@@ -39,7 +39,10 @@ export const getWebsiteAgencyPropertiesController = asyncHandler(async (req, res
         }
     }
 
-    const queryParams = { agency: req.agencyId, ...otherParams, ...decodedFilters }
+    // SECURITY: the agency goes last so the visitor cannot replace it. It used to come first, so ?agency=<id> (or an
+    // "agency" inside the f filter) returned another agency's listings, including agencies hidden from the public API,
+    // because includeHiddenAgencies is on below. agencyId is only empty for the local development bypass.
+    const queryParams = { ...otherParams, ...decodedFilters, ...(req.agencyId ? { agency: req.agencyId } : {}) }
     // Agency websites are scoped to their own agency by the referer middleware,
     // so hidden-agency exclusion (public API only) does not apply here.
     const agencyProperties = await getPropertiesService(queryParams, {

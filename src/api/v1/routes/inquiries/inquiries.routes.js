@@ -22,6 +22,11 @@ const normalizePrice = value => {
     return Number.NaN
 }
 
+// SECURITY: this form is public and each request ends up in an email. Without a maximum, one request could carry up to
+// 1 MB of text. The limits are far above what a real person writes.
+const MAX_SHORT_TEXT = 300
+const MAX_MESSAGE = 10000
+
 router.post(
     "/contact-request",
     [
@@ -30,13 +35,17 @@ router.post(
             .withMessage("Невалиден тип на помош.")
             .customSanitizer(normalizeSingleLine)
             .notEmpty()
-            .withMessage("Тип на помош е задолжителна."),
+            .withMessage("Тип на помош е задолжителна.")
+            .isLength({ max: MAX_SHORT_TEXT })
+            .withMessage("Текстот е предолг."),
         body("category")
             .isString()
             .withMessage("Невалидна категорија.")
             .customSanitizer(normalizeSingleLine)
             .notEmpty()
-            .withMessage("Категорија е задолжителна."),
+            .withMessage("Категорија е задолжителна.")
+            .isLength({ max: MAX_SHORT_TEXT })
+            .withMessage("Текстот е предолг."),
         // Price and size are optional in the mobile wizard, which sends null when they are left empty.
         body("price")
             .optional({ values: "falsy" })
@@ -55,19 +64,25 @@ router.post(
             .withMessage("Невалидна локација.")
             .customSanitizer(normalizeSingleLine)
             .notEmpty()
-            .withMessage("Локација е задолжителна."),
+            .withMessage("Локација е задолжителна.")
+            .isLength({ max: MAX_SHORT_TEXT })
+            .withMessage("Текстот е предолг."),
         body("name")
             .isString()
             .withMessage("Невалидно име")
             .customSanitizer(normalizeSingleLine)
             .notEmpty()
-            .withMessage("Име е задолжително"),
+            .withMessage("Име е задолжително")
+            .isLength({ max: MAX_SHORT_TEXT })
+            .withMessage("Текстот е предолг."),
         body("email")
             .customSanitizer(value => (value ? String(value).trim() : ""))
             .custom(value => {
                 if (value === "") return true
                 return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
             })
+            .withMessage("Невалидна е-пошта.")
+            .isLength({ max: MAX_SHORT_TEXT })
             .withMessage("Невалидна е-пошта."),
         body("phone")
             .isString()
@@ -82,7 +97,9 @@ router.post(
             .withMessage("Невалидна порака.")
             .customSanitizer(normalizeMultiline)
             .notEmpty()
-            .withMessage("Порака е задолжително."),
+            .withMessage("Порака е задолжително.")
+            .isLength({ max: MAX_MESSAGE })
+            .withMessage("Пораката е предолга."),
     ],
     inquiryRateLimit,
     validateRequest,

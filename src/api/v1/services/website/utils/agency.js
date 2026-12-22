@@ -56,9 +56,14 @@ async function _getAgencyByReferer(referer) {
     if (!normalizedReferer) return null
 
     // First, find agencies with websites using raw query for the regex matching
+    // SECURITY: an agency can type any address into its own profile (social.website), also one that belongs to another
+    // agency. When two agencies claim the same domain, the one whose websiteUrl matches wins, because only a platform
+    // admin can set websiteUrl. Before, the lowest id won, so an older agency could take over a newer agency's website,
+    // including the leads from its contact form. With a single match the result is the same as before.
     const matchingAgencies = await prisma.$queryRaw`
-        SELECT id
+        SELECT "Agency".id
         FROM "Agency"
+        LEFT JOIN "AgencyWebsiteSettings" settings ON settings."agencyId" = "Agency".id
         WHERE social IS NOT NULL
           AND social->>'website' IS NOT NULL
           AND social->>'website' != ''
@@ -68,7 +73,13 @@ async function _getAgencyByReferer(referer) {
                   '/.*$', ''
               )
           ) = LOWER(${normalizedReferer})
-        ORDER BY id ASC
+        ORDER BY
+          CASE
+              WHEN LOWER(REGEXP_REPLACE(settings."websiteUrl", '^https?://(www\\.)?', '')) = LOWER(${normalizedReferer})
+              THEN 0
+              ELSE 1
+          END,
+          "Agency".id ASC
         LIMIT 1
     `
 
