@@ -151,21 +151,3 @@ test("a made-up phone id falls back to the IP bucket", async t => {
     const headers = { [DEVICE_ID_HEADER]: "0b0e7a52-93a4-4c39-8f5e-0f6f3f0f8a11.guess" }
     assert.deepEqual(await resolveRateLimitKey(fakeReq({ headers })), { key: "ip:203.0.113.7", kind: "ip" })
 })
-
-test("only our app gets a phone id, and only while it has no valid one", async t => {
-    const issued = async headers => {
-        const res = fakeRes()
-        await attachRateLimitKey(fakeReq({ headers }), res, () => {})
-        return res.headers[DEVICE_ID_HEADER]
-    }
-
-    assert.equal(await issued({ "x-imotko-client": "mobile" }), undefined, "secret unset")
-
-    withDeviceSecret(t)
-    const token = await issued({ "x-imotko-client": "mobile" })
-    assert.ok(readDeviceId(token))
-    assert.ok(readDeviceId(await issued({ "x-imotko-client": "mobile", [DEVICE_ID_HEADER]: "old.wrong" })))
-    assert.equal(await issued({ "x-imotko-client": "mobile", [DEVICE_ID_HEADER]: token }), undefined)
-    assert.equal(await issued({}), undefined)
-    assert.equal(await issued({ "x-imotko-client": "web" }), undefined)
-})

@@ -20,6 +20,9 @@ get 429s within minutes.
 - Since 2026-12-23 (LIMIT-01) a signed-out phone is counted per signed ID: 250 per 15 min. Express puts the ID in the
   `X-Imotko-Device-Id` response header for requests with `X-Imotko-Client: mobile`, also on a 429. The app stores it
   and sends it back.
+- One IP gets at most 60 new phone IDs per 15 min (`NEW_DEVICE_ID_LIMIT`). Every ID is a new quota, so without this cap a
+  script could drop its ID and ask for another one. Past the cap requests still go through, but share the IP quota.
+  While `RATE_LIMIT_ENABLED` is off, no IDs are given out.
 - Requests without a valid ID (older app versions, scripts) are counted per IP (IPv6 per /64): 1,000 per 15 min.
 - The header is sent only to Express, never to agency domains.
 
@@ -72,5 +75,12 @@ Changing `RATE_LIMIT_ID_SECRET` only makes phones get a new ID, and a new quota,
 
 Users of app versions that do not send an ID share one 1,000-request bucket per carrier IP. If 429s show up for them,
 raise `ANONYMOUS_REQUEST_LIMIT` in `src/api/v1/middlewares/globalRateLimit.js`.
+
+A phone's first start can use several of the 60 new IDs, because the app sends a few requests before the first answer
+arrives. If phones with the current app version get 429s on a busy carrier IP, raise `NEW_DEVICE_ID_LIMIT` in the same
+file.
+
+The cap slows a script down, it does not stop it: 60 IDs with 250 requests each is still 15,000 requests per 15 min from
+one IP, and IDs do not expire.
 
 Tests: `npm run test:rate-limit`.

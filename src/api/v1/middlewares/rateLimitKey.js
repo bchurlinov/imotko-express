@@ -1,5 +1,5 @@
 import { timingSafeEqual } from "node:crypto"
-import { DEVICE_ID_HEADER, createDeviceToken, readDeviceId } from "#utils/auth/deviceId.js"
+import { DEVICE_ID_HEADER, readDeviceId } from "#utils/auth/deviceId.js"
 import { resolveVerifiedUserId } from "#utils/auth/supabaseJwt.js"
 
 /** Sent only server-to-server by imotko (Next) and imotko-templates; browsers and the mobile apps never have it */
@@ -115,19 +115,6 @@ export const resolveRateLimitKey = async req => {
 }
 
 /**
- * SECURITY(LIMIT-01): gives our app its ID. This runs before the limiter, so a 429 answer carries the ID too: a new
- * phone on a used-up IP is refused once, and its next request has its own quota.
- * @param {import('express').Request} req - Express request object
- * @param {import('express').Response} res - Express response object
- * @returns {void}
- */
-const issueDeviceId = (req, res) => {
-    if (req.headers["x-imotko-client"] !== "mobile" || readDeviceId(req.headers[DEVICE_ID_HEADER])) return
-    const token = createDeviceToken()
-    if (token) res.setHeader(DEVICE_ID_HEADER, token)
-}
-
-/**
  * Attaches `req.rateLimitKey` before the limiter runs, so both `keyGenerator`
  * and `limit` read the same already-resolved value instead of verifying the
  * token twice. Also flags `req.trustedInternalCaller`, which the global
@@ -146,6 +133,5 @@ export const attachRateLimitKey = async (req, res, next) => {
     } catch {
         req.rateLimitKey = { key: `ip:${normalizeIp(req.ip)}`, kind: "ip" }
     }
-    issueDeviceId(req, res)
     next()
 }

@@ -10,7 +10,7 @@ import initializeRoutes from "./api/v1/routes/index.js"
 // Middlewares
 import { errorMiddleware } from "./api/v1/middlewares/errorMiddleware.js"
 import { attachRateLimitKey } from "./api/v1/middlewares/rateLimitKey.js"
-import { createGlobalRateLimiter } from "./api/v1/middlewares/globalRateLimit.js"
+import { createDeviceIdIssuer, createGlobalRateLimiter } from "./api/v1/middlewares/globalRateLimit.js"
 import { createFaultInjection } from "./api/v1/middlewares/fault_injection.js"
 
 // Config
@@ -49,6 +49,7 @@ if (isDebugIpRouteEnabled()) {
 // Global rate limiting: off unless RATE_LIMIT_ENABLED=true (see globalRateLimit.js).
 // Requests carrying a valid X-Imotko-Internal-Secret (imotko web, imotko-templates) are not limited.
 const limiter = createGlobalRateLimiter({ createStore: () => createRateLimitStore("global") })
+const deviceIdIssuer = createDeviceIdIssuer({ createStore: () => createRateLimitStore("new-device") })
 
 // One hop on our VPS (Traefik -> app). See server.config.js before changing it.
 app.set("trust proxy", resolveTrustProxyHops())
@@ -58,6 +59,7 @@ app.set("trust proxy", resolveTrustProxyHops())
 app.use(cors(corsOptions))
 app.use(helmet())
 app.use(attachRateLimitKey)
+app.use(deviceIdIssuer)
 app.use(limiter)
 
 // Client listings carry four-language texts and up to 20 photo objects; web allows 1 MB too.
