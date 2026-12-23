@@ -272,3 +272,103 @@ test("a short-term listing opened by id looks missing to a legacy caller", async
     const templates = await getPropertyService("p1", {}, { capabilities: { shortTermRent: true } })
     assert.equal(templates.data.id, "p1")
 })
+
+// Public route limits (publicReadLimits). The fake database holds 4,985 listings and records every row query.
+const fakeCatalogue = (total = 4985) => {
+    const rowQueries = []
+    const row = id => ({ id, description: { mk: "Опис" }, photos: [{ id: 1 }, { id: 2 }], price: 1, featured: false })
+    prisma.property.count = async () => total
+    prisma.property.findMany = async query => {
+        if (query.select?.id) return [{ id: "promoted-a" }, { id: "promoted-b" }, { id: "promoted-c" }]
+        rowQueries.push(query)
+        if (query.where?.id?.in) return query.where.id.in.map(row)
+        return Array.from({ length: query.take }, (_, index) => row(`p${query.skip + index}`))
+    }
+    return rowQueries
+}
+const publicRead = params => getPropertiesService(params, { publicReadLimits: true })
+const bounds = { north: "42.1", south: "41.9", east: "21.6", west: "21.3" }
+const assertSlim = rows => {
+    assert.ok(rows.length > 0)
+    for (const row of rows) {
+        assert.equal("description" in row, false)
+        assert.equal(row.photos.length, 1)
+        assert.equal(row.price, 1)
+    }
+}
+
+test("public lists end after the first 1,000 results and still show the real total", async () => {
+    fakeCatalogue()
+
+    const { pagination, data } = await publicRead({ limit: "15", page: "67" })
+
+    assert.equal(data.length, 15)
+    assert.deepEqual(pagination, { currentPage: 67, pageSize: 15, totalPages: 67, total: 4985, hasMore: false })
+})
+
+test("public list pages past the end are empty instead of page one again", async () => {
+    for (const page of ["68", "99999"]) {
+        const rowQueries = fakeCatalogue()
+
+        const { data, pagination } = await publicRead({ limit: "15", page })
+
+        assert.deepEqual(data, [])
+        assert.equal(pagination.hasMore, false)
+        assert.equal(pagination.currentPage, Number(page))
+        assert.equal(pagination.total, 4985)
+        assert.equal(rowQueries.length, 0)
+    }
+})
+
+test("public list pages inside the limit keep full rows", async () => {
+    fakeCatalogue()
+
+    const { data, pagination } = await publicRead({ limit: "15", page: "2" })
+
+    assert.equal(pagination.hasMore, true)
+    assert.ok(data.every(row => row.description && row.photos.length === 2))
+})
+
+test("a short public search keeps its own number of pages", async () => {
+    fakeCatalogue(20)
+
+    assert.equal((await publicRead({ limit: "15", page: "1" })).pagination.totalPages, 2)
+})
+
+test("the app's first map request, without bounds, gets 300 slim rows", async () => {
+    const rowQueries = fakeCatalogue()
+
+    const { data } = await publicRead({ limit: "300" })
+
+    assert.equal(data.length, 300)
+    assertSlim(data)
+    assert.ok(rowQueries.every(query => query.omit.description === true))
+})
+
+test("public map requests get at most 300 rows and only page one", async () => {
+    const rowQueries = fakeCatalogue()
+
+    const { data, pagination } = await publicRead({ ...bounds, limit: "500", page: "3" })
+
+    assert.equal(data.length, 300)
+    assertSlim(data)
+    assert.equal(pagination.currentPage, 1)
+    assert.equal(pagination.hasMore, false)
+    assert.ok(rowQueries.every(query => !query.skip))
+})
+
+test("public map requests for promoted listings or picked ids are slim too", async () => {
+    fakeCatalogue()
+
+    assertSlim((await publicRead({ ...bounds, limit: "100", featured: "true" })).data)
+    assertSlim((await publicRead({ ...bounds, limit: "100", ids: "a,b" })).data)
+})
+
+test("without the public limits a caller still gets 500 full rows", async () => {
+    fakeCatalogue()
+
+    const { data } = await getPropertiesService({ ...bounds, limit: "500" })
+
+    assert.equal(data.length, 500)
+    assert.ok(data.every(row => row.description && row.photos.length === 2))
+})

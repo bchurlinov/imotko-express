@@ -39,7 +39,19 @@ test("property detail loads only allowlisted user, member and agency fields", as
 test("property detail omits internal CRM fields", async () => {
     const { args } = await load(row)
 
-    assert.deepEqual(args.omit, { remarks: true, ownerId: true, renterId: true })
+    for (const field of [
+        "remarks",
+        "ownerId",
+        "renterId",
+        "propertyDeed",
+        "propertyCadastralMunicipality",
+        "autoRenewEnabled",
+        "autoRenewStartDate",
+        "autoRenewEndDate",
+        "lastAutoRenewedAt",
+    ]) {
+        assert.equal(args.omit[field], true, `${field} must stay private`)
+    }
 })
 
 test("published listings drop pending edits, unpublished listings keep them for the app fallback", async () => {
@@ -48,6 +60,15 @@ test("published listings drop pending edits, unpublished listings keep them for 
     assert.equal(published.data.id, "p1")
 
     const pending = await load({ ...row, status: "PENDING" })
+    assert.deepEqual(pending.data.modifications, { name: "draft" })
+})
+
+test("private fields are also removed from the pending edits", async () => {
+    const pending = await load({
+        ...row,
+        status: "PENDING",
+        modifications: { name: "draft", propertyDeed: "1234", remarks: "call the owner" },
+    })
     assert.deepEqual(pending.data.modifications, { name: "draft" })
 })
 

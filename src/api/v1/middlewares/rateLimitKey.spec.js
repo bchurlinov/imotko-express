@@ -21,11 +21,22 @@ const {
     resolveInternalCallerStatus,
     resolveRateLimitKey,
 } = await import("./rateLimitKey.js")
+const { DEVICE_ID_HEADER, createDeviceToken, readDeviceId } = await import("#utils/auth/deviceId.js")
 
 const SECRET = "a".repeat(64)
 const ENV = { INTERNAL_API_SECRET: SECRET }
 
 const fakeReq = ({ headers = {}, ip = "203.0.113.7" } = {}) => ({ headers, ip })
+const fakeRes = () => {
+    const headers = {}
+    return { headers, setHeader: (name, value) => (headers[name.toLowerCase()] = value) }
+}
+
+const DEVICE_SECRET = "d".repeat(64)
+const withDeviceSecret = t => {
+    process.env.RATE_LIMIT_ID_SECRET = DEVICE_SECRET
+    t.after(() => delete process.env.RATE_LIMIT_ID_SECRET)
+}
 
 const signToken = (sub, secret = JWT_SECRET) =>
     new SignJWT({})
@@ -108,9 +119,9 @@ test("attachRateLimitKey sets the bucket and the internal flag, then calls next"
     let calls = 0
     const next = () => calls++
 
-    await attachRateLimitKey(internal, {}, next)
-    await attachRateLimitKey(visitor, {}, next)
-    await attachRateLimitKey(anonymous, {}, next)
+    await attachRateLimitKey(internal, fakeRes(), next)
+    await attachRateLimitKey(visitor, fakeRes(), next)
+    await attachRateLimitKey(anonymous, fakeRes(), next)
 
     assert.equal(calls, 3)
     assert.equal(internal.trustedInternalCaller, true)
@@ -120,4 +131,41 @@ test("attachRateLimitKey sets the bucket and the internal flag, then calls next"
     assert.equal(anonymous.trustedInternalCaller, false)
     assert.equal(anonymous.internalCallerStatus, "no")
     assert.deepEqual(visitor.rateLimitKey, { key: "ip:203.0.113.7", kind: "ip" })
+})
+
+test("a phone with a valid id gets its own bucket, whatever its IP", async t => {
+    withDeviceSecret(t)
+    const token = createDeviceToken()
+    const key = await resolveRateLimitKey(fakeReq({ headers: { [DEVICE_ID_HEADER]: token } }))
+    assert.deepEqual(key, { key: `device:${readDeviceId(token)}`, kind: "device" })
+})
+
+test("a signed-in user is counted as the user, not as the phone", async t => {
+    withDeviceSecret(t)
+    const headers = { [DEVICE_ID_HEADER]: createDeviceToken(), authorization: `Bearer ${await signToken("user-123")}` }
+    assert.deepEqual(await resolveRateLimitKey(fakeReq({ headers })), { key: "user:user-123", kind: "user" })
+})
+
+test("a made-up phone id falls back to the IP bucket", async t => {
+    withDeviceSecret(t)
+    const headers = { [DEVICE_ID_HEADER]: "0b0e7a52-93a4-4c39-8f5e-0f6f3f0f8a11.guess" }
+    assert.deepEqual(await resolveRateLimitKey(fakeReq({ headers })), { key: "ip:203.0.113.7", kind: "ip" })
+})
+
+test("only our app gets a phone id, and only while it has no valid one", async t => {
+    const issued = async headers => {
+        const res = fakeRes()
+        await attachRateLimitKey(fakeReq({ headers }), res, () => {})
+        return res.headers[DEVICE_ID_HEADER]
+    }
+
+    assert.equal(await issued({ "x-imotko-client": "mobile" }), undefined, "secret unset")
+
+    withDeviceSecret(t)
+    const token = await issued({ "x-imotko-client": "mobile" })
+    assert.ok(readDeviceId(token))
+    assert.ok(readDeviceId(await issued({ "x-imotko-client": "mobile", [DEVICE_ID_HEADER]: "old.wrong" })))
+    assert.equal(await issued({ "x-imotko-client": "mobile", [DEVICE_ID_HEADER]: token }), undefined)
+    assert.equal(await issued({}), undefined)
+    assert.equal(await issued({ "x-imotko-client": "web" }), undefined)
 })

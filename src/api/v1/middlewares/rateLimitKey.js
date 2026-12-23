@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto"
+import { DEVICE_ID_HEADER, createDeviceToken, readDeviceId } from "#utils/auth/deviceId.js"
 import { resolveVerifiedUserId } from "#utils/auth/supabaseJwt.js"
 
 /** Sent only server-to-server by imotko (Next) and imotko-templates; browsers and the mobile apps never have it */
@@ -97,14 +98,33 @@ const expandIpv6 = address => {
  * The token is fully verified (not just decoded) - a decoded-only key would let
  * an attacker forge a fresh `sub` per request and bypass the limiter.
  *
+ * SECURITY(LIMIT-01): signed-out phones are keyed by the signed ID we gave them (utils/auth/deviceId.js), for the same
+ * carrier NAT reason. Only requests with neither share the IP bucket.
+ *
  * @param {import('express').Request} req - Express request object
- * @returns {Promise<{ key: string, kind: "user" | "ip" }>} Bucket descriptor
+ * @returns {Promise<{ key: string, kind: "user" | "device" | "ip" }>} Bucket descriptor
  */
 export const resolveRateLimitKey = async req => {
     const userId = await resolveVerifiedUserId(req)
     if (userId) return { key: `user:${userId}`, kind: "user" }
 
+    const deviceId = readDeviceId(req.headers?.[DEVICE_ID_HEADER])
+    if (deviceId) return { key: `device:${deviceId}`, kind: "device" }
+
     return { key: `ip:${normalizeIp(req.ip)}`, kind: "ip" }
+}
+
+/**
+ * SECURITY(LIMIT-01): gives our app its ID. This runs before the limiter, so a 429 answer carries the ID too: a new
+ * phone on a used-up IP is refused once, and its next request has its own quota.
+ * @param {import('express').Request} req - Express request object
+ * @param {import('express').Response} res - Express response object
+ * @returns {void}
+ */
+const issueDeviceId = (req, res) => {
+    if (req.headers["x-imotko-client"] !== "mobile" || readDeviceId(req.headers[DEVICE_ID_HEADER])) return
+    const token = createDeviceToken()
+    if (token) res.setHeader(DEVICE_ID_HEADER, token)
 }
 
 /**
@@ -126,5 +146,6 @@ export const attachRateLimitKey = async (req, res, next) => {
     } catch {
         req.rateLimitKey = { key: `ip:${normalizeIp(req.ip)}`, kind: "ip" }
     }
+    issueDeviceId(req, res)
     next()
 }

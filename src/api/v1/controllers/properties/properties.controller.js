@@ -10,7 +10,11 @@ import { getIpAddress } from "#utils/auth/ip_address.js"
  * @returns {Promise<void>}
  */
 export const getPropertiesController = asyncHandler(async (req, res) => {
-    const properties = await getPropertiesService(req.query, { capabilities: req.capabilities })
+    // SECURITY(LIMIT-01): anyone can call this route, so it always runs with the public read limits.
+    const properties = await getPropertiesService(req.query, {
+        capabilities: req.capabilities,
+        publicReadLimits: true,
+    })
     return res.status(200).json(properties)
 })
 

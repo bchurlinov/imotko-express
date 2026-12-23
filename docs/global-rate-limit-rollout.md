@@ -4,7 +4,7 @@
 
 ## Why it was off
 
-The global limiter (250 requests / 15 min per IP, 500 per signed-in user) used to run only when `ENV=production`.
+The global limiter (then 250 requests / 15 min per IP, 500 per signed-in user) used to run only when `ENV=production`.
 `ENV` was never set on the server, so production has had no global limit.
 
 Setting `ENV=production` alone would have broken things: imotko (web) and imotko-templates call Express from the
@@ -16,8 +16,11 @@ get 429s within minutes.
 - The switch is now `RATE_LIMIT_ENABLED=true` (exact value). `ENV` no longer affects it. Unset = off, as today.
 - Our own servers send `X-Imotko-Internal-Secret: <INTERNAL_API_SECRET>`. Express compares it in constant time; a
   match skips the global limiter. Unset secret on Express = nobody is trusted.
-- Mobile apps and browsers are unchanged: signed-in requests are counted per Supabase user id, anonymous ones per IP
-  (IPv6 per /64).
+- Signed-in requests are counted per Supabase user id: 500 per 15 min.
+- Since 2026-12-23 (LIMIT-01) a signed-out phone is counted per signed ID: 250 per 15 min. Express puts the ID in the
+  `X-Imotko-Device-Id` response header for requests with `X-Imotko-Client: mobile`, also on a 429. The app stores it
+  and sends it back.
+- Requests without a valid ID (older app versions, scripts) are counted per IP (IPv6 per /64): 1,000 per 15 min.
 - The header is sent only to Express, never to agency domains.
 
 Why skip instead of counting per end-user IP: almost every web/templates call is a shared cached read
@@ -41,6 +44,7 @@ Generate once: `openssl rand -hex 32`. Same value everywhere.
 | Vercel imotko (Production; Preview only if it calls prod Express) | `INTERNAL_API_SECRET` | the secret |
 | Vercel imotko-templates (Production) | `INTERNAL_API_SECRET` | the secret |
 | Dokploy (Express) | `RATE_LIMIT_ENABLED` | `true`, last step only |
+| Dokploy (Express) | `RATE_LIMIT_ID_SECRET` | its own `openssl rand -hex 32`; without it phones share the IP quota |
 
 ## Rollout order
 
@@ -62,9 +66,11 @@ Rollback: remove `RATE_LIMIT_ENABLED` (or set it to anything but `true`) and red
 Rotating the secret: there is a single value, so change Express and both Vercel projects together. A short mismatch
 only matters while the limiter is on (web/templates fall back to per-IP limits).
 
+Changing `RATE_LIMIT_ID_SECRET` only makes phones get a new ID, and a new quota, on their next request.
+
 ## Risk to watch
 
-Anonymous mobile users behind carrier NAT share one IP and one 250-request bucket. If 429s show up for anonymous
-mobile traffic, raise `ANONYMOUS_REQUEST_LIMIT` in `src/api/v1/middlewares/globalRateLimit.js`.
+Users of app versions that do not send an ID share one 1,000-request bucket per carrier IP. If 429s show up for them,
+raise `ANONYMOUS_REQUEST_LIMIT` in `src/api/v1/middlewares/globalRateLimit.js`.
 
 Tests: `npm run test:rate-limit`.

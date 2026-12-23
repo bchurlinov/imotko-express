@@ -28,3 +28,22 @@ test("a website visitor cannot switch to another agency", async () => {
     assert.deepEqual(await agencyIdsFor({ agency: "other" }), new Set(["own"]))
     assert.deepEqual(await agencyIdsFor({ f }), new Set(["own"]))
 })
+
+// The limits of the public list (SECURITY(LIMIT-01)) belong to /api/v1/properties; agency sites show their own listings.
+test("agency websites keep 500 full listings per request", async () => {
+    const queries = []
+    prisma.property.findMany = async args => queries.push(args) && []
+    prisma.property.count = async () => 600
+    const res = { status: () => res, json: () => res }
+
+    await getWebsiteAgencyPropertiesController(
+        { query: { limit: "500" }, agencyId: "own", agency: { websiteSettings: {} }, capabilities: {} },
+        res,
+        error => {
+            throw error
+        }
+    )
+
+    assert.equal(queries[0].take, 500)
+    assert.equal(queries[0].omit.description, undefined)
+})

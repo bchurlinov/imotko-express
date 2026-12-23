@@ -20,6 +20,8 @@ import {
     featuredIdsForPage,
     activeFeaturedCondition,
     isActiveFeatured,
+    resolvePublicRead,
+    toMapRow,
 } from "./utils/index.js"
 import prisma from "#database/client.js"
 import { HIDDEN_AGENCY_IDS, isHiddenAgency } from "#config/hiddenAgencies.config.js"
@@ -81,6 +83,7 @@ import { firstNameOf } from "#shared/property_rules/seller_name.js"
  * @param {boolean} [options.promoteFeatured] - Mix promoted properties into paginated results
  * @param {{ shortTermRent?: boolean }} [options.capabilities] - req.capabilities (defaults to legacy)
  * @param {string[]} [options.listingTypes] - Restrict results to these listing types (agency websites)
+ * @param {boolean} [options.publicReadLimits] - Apply the anti-copying limits of the public list (utils/publicReadLimits.js)
  * @returns {Promise<ApiResponse<PropertyWithRelations[]>>}
  */
 export const getPropertiesService = async (params = {}, options = {}) => {
@@ -90,6 +93,7 @@ export const getPropertiesService = async (params = {}, options = {}) => {
             promoteFeatured = true,
             capabilities = LEGACY_CAPABILITIES,
             listingTypes: allowedListingTypes,
+            publicReadLimits = false,
         } = options
         const locale = stringValue(params.locale) ?? DEFAULT_LOCALE
 
@@ -241,7 +245,29 @@ export const getPropertiesService = async (params = {}, options = {}) => {
 
         const limit = positiveInt(params.limit) ?? PAGE_SIZE
         const maxLimit = 500
-        const safeLimit = Math.min(limit, maxLimit)
+        // SECURITY(LIMIT-01): the public route gets smaller pages and a last page; without this, 500 full listings per
+        // request let a script copy the catalogue. Callers without the option (agency websites) keep the 500 cap.
+        const publicRead = publicReadLimits ? resolvePublicRead(params) : null
+        const safeLimit = publicRead?.limit ?? Math.min(limit, maxLimit)
+        const maxPage = publicRead?.maxPage ?? Infinity
+        const requestedPage = publicRead?.isMap ? 1 : (positiveInt(params.page) ?? 1)
+
+        // SECURITY(LIMIT-01): past the last page the answer is empty. Falling back to page 1, as the code below does for
+        // out-of-range pages, would make the app's endless scroll load the first results again.
+        if (requestedPage > maxPage) {
+            const total = await prisma.property.count({ where: filters })
+            return {
+                data: [],
+                message: "Properties loaded successfully",
+                pagination: {
+                    currentPage: requestedPage,
+                    pageSize: safeLimit,
+                    totalPages: Math.min(Math.ceil(total / safeLimit), maxPage),
+                    total,
+                    hasMore: false,
+                },
+            }
+        }
 
         const propertyQueryOptions = {
             include: {
@@ -273,6 +299,8 @@ export const getPropertiesService = async (params = {}, options = {}) => {
                 renterId: true,
                 video: true,
                 yearBuilt: true,
+                // SECURITY(LIMIT-01): map responses carried full descriptions and every photo (5.7 MB for 297 pins).
+                ...(publicRead?.isMap ? { description: true } : {}),
             },
         }
 
@@ -329,8 +357,9 @@ export const getPropertiesService = async (params = {}, options = {}) => {
             const featuredIds = featuredRows.map(property => property.id)
             const normalPageSize = featuredIds.length ? safeLimit - FEATURED_PER_PAGE : safeLimit
             totalPages = Math.max(Math.ceil(total / normalPageSize), featuredIds.length ? 1 : 0)
+            totalPages = Math.min(totalPages, maxPage)
 
-            page = positiveInt(params.page) ?? 1
+            page = requestedPage
             if (page > totalPages && totalPages > 0) page = 1
 
             const pageFeaturedIds = featuredIdsForPage(featuredIds, page, now.getTime())
@@ -366,8 +395,8 @@ export const getPropertiesService = async (params = {}, options = {}) => {
             ]
         } else {
             total = await prisma.property.count({ where: filters })
-            totalPages = safeLimit > 0 ? Math.ceil(total / safeLimit) : 0
-            page = positiveInt(params.page) ?? 1
+            totalPages = Math.min(safeLimit > 0 ? Math.ceil(total / safeLimit) : 0, maxPage)
+            page = requestedPage
             page = Math.max(1, Math.min(page, totalPages || 1))
         }
 
@@ -413,7 +442,7 @@ export const getPropertiesService = async (params = {}, options = {}) => {
         }
 
         return {
-            data: properties,
+            data: publicRead?.isMap ? properties.map(toMapRow) : properties,
             message: "Properties loaded successfully",
             pagination: {
                 currentPage: page,
@@ -486,20 +515,44 @@ export const PUBLIC_PROPERTY_MEMBER_SELECT = {
     user: { select: { name: true, lastName: true, image: true, phone: true, email: true } },
 }
 
-/** Internal agency CRM fields that no public client reads */
-export const PRIVATE_PROPERTY_FIELDS_OMIT = { remarks: true, ownerId: true, renterId: true }
+/**
+ * Internal agency fields that no public client reads.
+ *
+ * SECURITY: this endpoint needs no login, so anything returned here is public. The deed number and its cadastral
+ * municipality lead straight to the owner's name in the cadastre, so they must never leave the server. The auto-renew
+ * fields are the agency's own scheduling. The list endpoint already leaves out the same fields.
+ */
+export const PRIVATE_PROPERTY_FIELDS_OMIT = {
+    remarks: true,
+    ownerId: true,
+    renterId: true,
+    propertyDeed: true,
+    propertyCadastralMunicipality: true,
+    autoRenewEnabled: true,
+    autoRenewStartDate: true,
+    autoRenewEndDate: true,
+    lastAutoRenewedAt: true,
+}
 
 /**
  * Drops the pending edits from a published listing. Unpublished rows keep them because the app falls back to
  * `modifications` when a top-level field is still empty.
+ *
+ * SECURITY: `modifications` is a copy of the edited form, so it can hold the same private fields (deed number, remarks)
+ * that `omit` removes from the row itself. They are removed from the copy too.
  * @param {object | null} property - Loaded property
  * @returns {object | null} Property safe to return
  */
-const withoutPublishedModifications = property => {
-    if (property?.status !== PropertyStatus.PUBLISHED) return property
+const withPublicModifications = property => {
+    if (!property?.modifications) return property
 
-    const { modifications: _modifications, ...publicProperty } = property
-    return publicProperty
+    const { modifications, ...publicProperty } = property
+    if (property.status === PropertyStatus.PUBLISHED) return publicProperty
+
+    const publicModifications = Object.fromEntries(
+        Object.entries(modifications).filter(([field]) => !PRIVATE_PROPERTY_FIELDS_OMIT[field])
+    )
+    return { ...publicProperty, modifications: publicModifications }
 }
 
 export const getPropertyService = async (propertyId, viewContext = {}, options = {}) => {
@@ -550,7 +603,7 @@ export const getPropertyService = async (propertyId, viewContext = {}, options =
                 : property
 
         return {
-            data: withoutPublishedModifications(data),
+            data: withPublicModifications(data),
             message: "Property loaded successfully",
         }
     } catch (err) {

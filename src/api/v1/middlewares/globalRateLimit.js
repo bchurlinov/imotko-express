@@ -4,8 +4,11 @@ import { sharedRateLimitOptions } from "#config/rateLimit.config.js"
 // Authenticated requests are bucketed per Supabase user id, so mobile clients
 // sharing a carrier NAT address do not exhaust each other's budget. Anonymous
 // traffic still falls back to a (IPv6 /64 normalized) IP bucket.
+// SECURITY(LIMIT-01): signed-out phones with our signed ID get 250 each. The IP bucket went from 250 to 1,000, because
+// it is now shared by app versions that do not send an ID yet; with 250, one heavy user blocked the others on that IP.
 export const AUTHENTICATED_REQUEST_LIMIT = 500
-export const ANONYMOUS_REQUEST_LIMIT = 250
+export const DEVICE_REQUEST_LIMIT = 250
+export const ANONYMOUS_REQUEST_LIMIT = 1000
 const WINDOW_MS = 15 * 60 * 1000
 
 /**
@@ -27,6 +30,7 @@ export const isGlobalRateLimitEnabled = (env = process.env) => env.RATE_LIMIT_EN
  *   so a disabled limiter never opens a Redis store. Undefined keeps the in-memory store.
  * @param {number} [options.anonymousLimit] - Requests per window for an IP bucket
  * @param {number} [options.authenticatedLimit] - Requests per window for a user bucket
+ * @param {number} [options.deviceLimit] - Requests per window for a phone bucket
  * @returns {import('express').RequestHandler} Limiter, or a pass-through when disabled
  */
 export const createGlobalRateLimiter = ({
@@ -34,13 +38,16 @@ export const createGlobalRateLimiter = ({
     createStore = () => undefined,
     anonymousLimit = ANONYMOUS_REQUEST_LIMIT,
     authenticatedLimit = AUTHENTICATED_REQUEST_LIMIT,
+    deviceLimit = DEVICE_REQUEST_LIMIT,
 } = {}) => {
     if (!isGlobalRateLimitEnabled(env)) return (req, res, next) => next()
+
+    const limits = { user: authenticatedLimit, device: deviceLimit }
 
     return rateLimit({
         ...sharedRateLimitOptions,
         windowMs: WINDOW_MS,
-        limit: req => (req.rateLimitKey?.kind === "user" ? authenticatedLimit : anonymousLimit),
+        limit: req => limits[req.rateLimitKey?.kind] ?? anonymousLimit,
         keyGenerator: req => req.rateLimitKey?.key ?? `ip:${req.ip}`,
         skip: req => req.trustedInternalCaller === true,
         store: createStore(),
