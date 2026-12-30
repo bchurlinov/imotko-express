@@ -52,6 +52,7 @@ const PROPERTY_ROW_COLUMNS = [
     "country",
     "createdAt",
     "district",
+    "externalId",
     "featured",
     "firstPublishedAt",
     "id",
@@ -128,6 +129,7 @@ test("property queries select only the listed columns", async () => {
             "description",
             "featuredUntil",
             "inDevelopment",
+            "photos",
             "updatedAt",
             "yearBuilt",
         ].sort()
@@ -273,6 +275,13 @@ test("getProperty flattens location, seller type and counts", async () => {
             agencyId: "a1",
             agency: { id: "a1", name: "Delta" },
             address: "Street 1",
+            externalId: " 15342 ",
+            photos: [
+                { id: "i1", name: "a.jpg", sizes: { small: "s1", medium: "m1", large: "l1" }, original: "secret" },
+                { id: "i2", name: "b.jpg", sizes: {} },
+                null,
+                { id: "i3", name: "c.jpg", sizes: { large: "l3" } },
+            ],
             propertyLocation: { name: "gazi_baba" },
             _count: { views: 12, PropertyFavorite: 3 },
         },
@@ -284,6 +293,8 @@ test("getProperty flattens location, seller type and counts", async () => {
         slug: "stan",
         agency: { id: "a1", name: "Delta" },
         address: "Street 1",
+        code: "15342",
+        photos: ["l1", "l3"],
         location: "Скопје - Гази Баба",
         sellerType: "agency",
         views: 12,
@@ -291,7 +302,39 @@ test("getProperty flattens location, seller type and counts", async () => {
     })
 })
 
-test("a private listing never returns its street address", async () => {
+test("search rows carry the agency's code, null when empty, and none for private listings", async () => {
+    const { reads } = setup({
+        "property.findMany": [
+            { agencyId: "a1", externalId: "L1100" },
+            { agencyId: "a1", externalId: " " },
+            { agencyId: "a1", externalId: null },
+            { agencyId: null, externalId: "070123456" },
+        ],
+    })
+    const { rows } = await reads.searchProperties()
+    assert.deepEqual(
+        rows.map(row => row.code),
+        ["L1100", null, null, undefined]
+    )
+    assert.ok(rows.every(row => !("externalId" in row)))
+})
+
+test("an agency listing returns at most 8 photos, and an empty list when it has none", async () => {
+    const photosOf = async photos =>
+        (
+            await setup({
+                "property.findUnique": { agencyId: "a1", photos, _count: { views: 0, PropertyFavorite: 0 } },
+            }).reads.getProperty({ id: "p1" })
+        ).photos
+    const many = Array.from({ length: 12 }, (_, i) => ({ sizes: { large: `l${i}` } }))
+    assert.deepEqual(
+        await photosOf(many),
+        many.slice(0, 8).map(photo => photo.sizes.large)
+    )
+    assert.deepEqual(await photosOf(null), [])
+})
+
+test("a private listing never returns its street address, code or photos", async () => {
     const { reads } = setup({
         "property.findUnique": {
             id: "p1",
@@ -300,12 +343,14 @@ test("a private listing never returns its street address", async () => {
             agencyId: null,
             agency: null,
             address: "Street 1",
+            externalId: "070123456",
+            photos: [{ sizes: { large: "l1" } }],
             propertyLocation: null,
             _count: { views: 0, PropertyFavorite: 0 },
         },
     })
     const property = await reads.getProperty({ id: "p1" })
-    assert.equal("address" in property, false)
+    for (const field of ["address", "code", "externalId", "photos"]) assert.equal(field in property, false, field)
     assert.equal(property.sellerType, "private")
     assert.equal(property.location, null)
 })

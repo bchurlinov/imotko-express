@@ -66,7 +66,7 @@ export const createImotkoMcpServer = ({ reads }) => {
         name: "search_properties",
         title: "Search properties",
         description:
-            "Search property listings on imotko.mk, newest first. Returns the total and one page of rows. Only published listings unless status is set. Price 0 means the price is on request; a price filter leaves those out. Check priceUnit before comparing prices.",
+            "Search property listings on imotko.mk, newest first. Returns the total and one page of rows. Only published listings unless status is set. Price 0 means the price is on request; a price filter leaves those out. Check priceUnit before comparing prices. Agency listings include code, the agency's internal code (шифра), or null when it has none.",
         inputSchema: input({
             location,
             listingType: z.nativeEnum(PropertyListingType).optional(),
@@ -86,7 +86,7 @@ export const createImotkoMcpServer = ({ reads }) => {
         name: "get_property",
         title: "Get a property",
         description:
-            "Get one listing by id, in any status, with its description, view count and favorite count. Does not add a view.",
+            "Get one listing by id, in any status, with its description, view count and favorite count. Agency listings also include code, the agency's internal code (шифра), and photos, the URLs of the first 8 photos with the cover first. Does not add a view.",
         inputSchema: input({ id: z.string().min(1) }),
         read: reads.getProperty,
         emptyMessage: ({ id }) => `No property with id "${id}".`,

@@ -5,6 +5,7 @@ import { findLocationValues, toLocationLabel, toStoredLocationNames } from "./lo
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000
 const DEFAULT_LIMIT = 20
+const MAX_PHOTOS = 8
 
 // id breaks ties, so a row never moves between pages.
 const NEWEST_FIRST = [{ createdAt: "desc" }, { id: "desc" }]
@@ -28,6 +29,7 @@ const PROPERTY_ROW_SELECT = {
     featured: true,
     createdAt: true,
     firstPublishedAt: true,
+    externalId: true,
     agencyId: true,
     agency: { select: { id: true, name: true } },
     propertyLocation: { select: { name: true } },
@@ -36,6 +38,7 @@ const PROPERTY_ROW_SELECT = {
 const PROPERTY_DETAIL_SELECT = {
     ...PROPERTY_ROW_SELECT,
     description: true,
+    photos: true,
     address: true,
     attributes: true,
     yearBuilt: true,
@@ -110,25 +113,37 @@ const toText = value => {
  */
 const cleanPrivateText = (text, options) => (text === null ? null : stripContactDetails(text, options))
 
-const toPropertyRow = ({ name, slug, agencyId, propertyLocation, ...row }) => {
+/**
+ * SECURITY: only the public "large" size. The stored image also names the clean original, which has no watermark.
+ */
+const toPhotoUrls = photos =>
+    (Array.isArray(photos) ? photos : [])
+        .map(photo => photo?.sizes?.large)
+        .filter(Boolean)
+        .slice(0, MAX_PHOTOS)
+
+const toPropertyRow = ({ name, slug, externalId, agencyId, propertyLocation, ...row }) => {
     const title = toText(name)
     return {
         ...row,
         name: agencyId ? title : cleanPrivateText(title),
         // The slug is made from the title, so it can hold the same phone number until the listing is approved.
         slug: agencyId || row.status === PropertyStatus.PUBLISHED ? slug : null,
+        // The agency's own code for the listing. A private seller has none, so anything stored there stays out.
+        ...(agencyId ? { code: externalId?.trim() || null } : {}),
         location: toLocationLabel(propertyLocation?.name),
         sellerType: agencyId ? "agency" : "private",
     }
 }
 
-const toPropertyDetail = ({ description, address, _count, ...row }) => {
+const toPropertyDetail = ({ description, photos, address, _count, ...row }) => {
     const text = toText(description)
     return {
         ...toPropertyRow(row),
         description: row.agencyId ? text : cleanPrivateText(text, { format: "html" }),
         // A private seller's street address is usually their home.
-        ...(row.agencyId ? { address } : {}),
+        // Photos of a private home stay out for the same reason.
+        ...(row.agencyId ? { address, photos: toPhotoUrls(photos) } : {}),
         views: _count.views,
         favorites: _count.PropertyFavorite,
     }
