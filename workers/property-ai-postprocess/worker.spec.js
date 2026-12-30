@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { describe, test } from "node:test"
+import prisma from "#database/client.js"
 import { startPropertyAiWorker } from "./worker.js"
 
 const env = {
@@ -90,6 +91,30 @@ describe("startPropertyAiWorker", () => {
         const { start, schedulerCalls } = setup()
         await start()
         assert.deepEqual(schedulerCalls, [["property-ai-sweep", { every: 900000 }, { name: "sweep" }]])
+    })
+
+    // SELLER(IMO-11): without the agency the sweep cannot tell an Imotko listing, and would review it.
+    test("the sweep loads the agency of each stuck listing", async t => {
+        const queries = []
+        const original = prisma.property.findMany
+        t.after(() => {
+            prisma.property.findMany = original
+        })
+        prisma.property.findMany = async query => {
+            queries.push(query)
+            return []
+        }
+        const { start, FakeWorker } = setup()
+        await start()
+        await FakeWorker.instance.processor({
+            id: "s1",
+            name: "sweep",
+            attemptsMade: 0,
+            opts: { attempts: 1 },
+            data: {},
+        })
+
+        assert.deepEqual(queries[0].select, { id: true, agencyId: true, updatedAt: true, contentUpdatedAt: true })
     })
 
     test("a failed sweep registration is logged by name and does not stop the worker", async () => {

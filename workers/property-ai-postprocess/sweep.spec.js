@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { describe, test } from "node:test"
+import { getPropertyAiJobId } from "#services/properties/property_ai_queue.service.js"
 import { createPropertyAiProcessor } from "./processor.js"
 import { SWEEP_JOB_NAME, buildApprovalResendWhere, buildSweepWhere, runSweep, scheduleSweep } from "./sweep.js"
 
@@ -22,7 +23,7 @@ describe("sweep", () => {
     test("where clause", () => {
         const where = buildSweepWhere(NOW)
         assert.equal(where.aiStatus, "PENDING")
-        assert.equal(where.status, "PENDING")
+        assert.deepEqual(where.OR, [{ status: "PENDING" }, { status: "PUBLISHED", agencyId: "imotko-seller" }])
         assert.deepEqual(where.updatedAt, {
             lt: new Date("2026-11-04T11:45:00Z"),
             gt: new Date("2026-10-28T12:00:00Z"),
@@ -62,6 +63,23 @@ describe("sweep", () => {
         await runSweep({ findStuck: async () => rows, enqueue: async request => enqueued.push(request), now: NOW })
 
         assert.deepEqual(enqueued, [{ propertyId: "p1", baselineUpdatedAt: 1000, orderPhotos: false }])
+    })
+
+    // SELLER(IMO-11): the admin who posts these listings is also the one who approves them.
+    test("finishes the translation of an Imotko listing without a review, as the same job as the first one", async () => {
+        const rows = [
+            { id: "p1", agencyId: "imotko-seller", updatedAt: new Date(2000), contentUpdatedAt: new Date(1000) },
+            { id: "p2", agencyId: "a1", updatedAt: new Date(2000), contentUpdatedAt: new Date(1000) },
+        ]
+        const enqueued = []
+        await runSweep({ findStuck: async () => rows, enqueue: async request => enqueued.push(request), now: NOW })
+
+        assert.deepEqual(enqueued, [
+            { propertyId: "p1", baselineUpdatedAt: 1000, orderPhotos: false, review: false },
+            { propertyId: "p2", baselineUpdatedAt: 1000, orderPhotos: false },
+        ])
+        // The website queued the first job with this id. The same id means a job that still waits is not doubled.
+        assert.equal(getPropertyAiJobId(enqueued[0]), "property-ai-p1-1000-text")
     })
 
     test("one failed enqueue does not stop the rest, and the count is what was queued", async () => {

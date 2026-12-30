@@ -25,7 +25,9 @@ export const parsePrefillBody = body => {
     if (!isPlainObject(rawContext)) return null
     const context = {}
     for (const [key, value] of Object.entries(rawContext)) {
-        if (!(key in CONTEXT_ENUMS)) return null
+        // RELIABILITY(API-03): this used `key in CONTEXT_ENUMS`, which is also true for names every object inherits, such as
+        // "toString". The next check then called .includes on a function and threw instead of refusing the body.
+        if (!Object.hasOwn(CONTEXT_ENUMS, key)) return null
         if (value === null || value === undefined || value === "") continue
         if (!CONTEXT_ENUMS[key].includes(value)) return null
         context[key] = value

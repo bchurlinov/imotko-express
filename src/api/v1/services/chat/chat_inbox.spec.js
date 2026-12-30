@@ -69,3 +69,61 @@ test("participant threads expose the mobile contract alongside legacy fields", (
     assert.equal(thread.messages[0].status, "PENDING_REVIEW")
     assert.deepEqual(thread.blockedState, { byMe: false, byOther: false })
 })
+
+const person = { displayName: "Client", blockedAt: null, deletedAt: null, unreadCount: 0, lastReadAt: null }
+
+const sellerReplyThread = agencyId =>
+    shapeThread({
+        viewer: { type: "client", userId: "user_1" },
+        locale: "en",
+        conversation: {
+            id: "conversation_1",
+            kind: "AGENCY_INQUIRY",
+            propertyId: "property_1",
+            closedAt: null,
+            property: null,
+            propertySnapshot: null,
+            participants: [
+                {
+                    ...person,
+                    id: "buyer",
+                    userId: "user_1",
+                    agencyId: null,
+                    user: { messagingFlagged: false },
+                    agency: null,
+                },
+                {
+                    ...person,
+                    id: "seller",
+                    userId: null,
+                    agencyId,
+                    displayName: agencyId === "imotko-seller" ? "Imotko" : "Dom Agency",
+                    user: null,
+                    agency: { status: "APPROVED", logo: null },
+                },
+            ],
+            messages: [
+                {
+                    id: "message_1",
+                    kind: "USER",
+                    bodyHtml: "<p>Hello</p>",
+                    bodyText: "Hello",
+                    status: "DELIVERED",
+                    createdAt: new Date("2026-12-30T10:00:00.000Z"),
+                    deliveredAt: new Date("2026-12-30T10:00:00.000Z"),
+                    senderParticipantId: "seller",
+                    senderUser: { name: "Bojan", lastName: "C" },
+                },
+            ],
+        },
+    })
+
+test("a buyer sees Imotko as the sender, never the admin's name", () => {
+    const thread = sellerReplyThread("imotko-seller")
+    assert.equal(thread.messages[0].senderName, "Imotko")
+    assert.ok(!JSON.stringify(thread).includes("Bojan"))
+})
+
+test("a buyer still sees which agent of a normal agency answered", () => {
+    assert.equal(sellerReplyThread("agency_1").messages[0].senderName, "Bojan C · Dom Agency")
+})

@@ -6,6 +6,13 @@ import { removeStorageKeys, storeUploadedImageSet } from "#shared/property_rules
 import { supabaseAdmin } from "#utils/supabaseClient.js"
 import { deleteImageController, isAllowedImage, rotateImageController, uploadImagesController } from "./uploads.controller.js"
 
+// A successful rotation tells the website and the agency's site to refresh. .env can hold the real secrets, so without this the
+// tests called a live site and the real database. Empty, not deleted: dotenv never overrides a key that exists.
+process.env.INTERNAL_API_SECRET = ""
+process.env.REVALIDATE_SECRET = ""
+
+const ACTIVE_AGENT = { agencyId: "a1", role: "agent", status: "active" }
+
 const originals = {
     agencyMemberFindUnique: prisma.agencyMember.findUnique,
     userFindUnique: prisma.user.findUnique,
@@ -60,7 +67,10 @@ test("the pipeline stores a clean original and three watermarked sizes in the us
 })
 
 // Fakes only the storage client, so the controller's real ownership check and key selection run.
-const rotateWithFakeStorage = async (image, { role = "AGENCY", userId = "u1", property } = {}) => {
+const rotateWithFakeStorage = async (
+    image,
+    { role = "AGENCY", userId = "u1", property, member = property ? null : ACTIVE_AGENT, linkedAgencyId = null } = {}
+) => {
     const source = await sharp({ create: { width: 40, height: 20, channels: 3, background: "#808080" } }).jpeg().toBuffer()
     const removed = []
     const uploaded = []
@@ -82,8 +92,8 @@ const rotateWithFakeStorage = async (image, { role = "AGENCY", userId = "u1", pr
             }),
         },
     })
-    prisma.agencyMember.findUnique = async () => (property ? null : { agencyId: "a1" })
-    prisma.user.findUnique = async () => null
+    prisma.agencyMember.findUnique = async () => member
+    prisma.user.findUnique = async () => ({ agencyId: linkedAgencyId })
     prisma.property.findUnique = async () => property || null
     prisma.property.update = async args => {
         updates.push(args)
@@ -173,7 +183,7 @@ test("an old photo on a no-agency listing rotates into the owner's folder and re
     assert.ok(uploaded.every(key => key.startsWith("uploads/user-u-owner/old1/")))
 })
 
-const fakeDeleteStorage = ({ removeResult = { error: null } } = {}) => {
+const fakeDeleteStorage = ({ removeResult = { error: null }, member = ACTIVE_AGENT, linkedAgencyId = null } = {}) => {
     const removed = []
     const lists = [
         { data: [{ name: "v1" }], error: null },
@@ -191,7 +201,8 @@ const fakeDeleteStorage = ({ removeResult = { error: null } } = {}) => {
             }),
         },
     })
-    prisma.agencyMember.findUnique = async () => ({ agencyId: "a1" })
+    prisma.agencyMember.findUnique = async () => member
+    prisma.user.findUnique = async () => ({ agencyId: linkedAgencyId })
     return removed
 }
 
@@ -210,6 +221,122 @@ test("delete answers 500 on a storage error", async () => {
         () => deleteImageController({ chatViewer: { userId: "u1" }, params: { id: "img1" } }, res),
         { status: 500 }
     )
+})
+
+// SECURITY(R2-12): rotating replaces the stored files and deletes the old ones, so it needs the same permission as a delete.
+// Belonging to the agency, or having once added the listing, was enough: viewers and people who were suspended or had left
+// could change and delete the agency's photos. The real permission check runs here; only the database and storage are fake.
+const NOT_ALLOWED = [
+    ["a viewer", { member: { agencyId: "a1", role: "viewer", status: "active" } }],
+    ["a suspended agent", { member: { agencyId: "a1", role: "agent", status: "suspended" } }],
+    ["an inactive agency admin", { member: { agencyId: "a1", role: "admin", status: "inactive" } }],
+    ["a former member whose account still names the agency", { member: null, linkedAgencyId: "a1" }],
+]
+const agencyKeys = ["uploads/agency-a1/img1/v1/original-x.jpg", "uploads/agency-a1/img1/v1/small.webp"]
+const agencyImage = { id: "img1", originalKey: agencyKeys[0], s3Urls: agencyKeys }
+const agencyListing = createdBy => ({
+    id: "p1",
+    slug: "s",
+    agencyId: "a1",
+    createdBy,
+    photos: [agencyImage],
+    propertyPlan: [],
+})
+const assertNothingChanged = ({ removed, uploaded, updates }) => assert.deepEqual([removed, uploaded, updates], [[], [], []])
+const deleteAs = async (who, { role = "AGENCY" } = {}) => {
+    const removed = fakeDeleteStorage(who)
+    const res = { status: () => res, json: () => res, set: () => res }
+    const outcome = await deleteImageController(
+        { chatViewer: { userId: "u1" }, chatUser: { role }, params: { id: "img1" } },
+        res
+    ).then(
+        () => "ok",
+        error => error.status
+    )
+    return { outcome, removed }
+}
+
+for (const [who, access] of [...NOT_ALLOWED, ["a former member with no link left", { member: null }]]) {
+    test(`R2-12: ${who} cannot rotate a photo of an agency listing they created`, async () => {
+        const result = await rotateWithFakeStorage({ id: "img1" }, { ...access, property: agencyListing("u1") })
+        assert.equal(result.outcome, 403)
+        assertNothingChanged(result)
+    })
+}
+
+for (const [who, access] of NOT_ALLOWED) {
+    test(`R2-12: ${who} cannot rotate a photo of a colleague's listing`, async () => {
+        const result = await rotateWithFakeStorage({ id: "img1" }, { ...access, property: agencyListing("u-other") })
+        assert.equal(result.outcome, 403)
+        assertNothingChanged(result)
+    })
+
+    test(`R2-12: ${who} cannot rotate an agency photo sent without a listing`, async () => {
+        const result = await rotateWithFakeStorage(agencyImage, access)
+        assert.equal(result.outcome, 403)
+        assertNothingChanged(result)
+    })
+
+    test(`R2-12: ${who} cannot delete an agency photo`, async () => {
+        const { outcome, removed } = await deleteAs(access)
+        assert.equal(outcome, 403)
+        assert.deepEqual(removed, [])
+    })
+}
+
+for (const role of ["collaborator", "agent", "manager", "admin"]) {
+    test(`an active agency ${role} rotates and deletes the agency's photos`, async () => {
+        const member = { agencyId: "a1", role, status: "active" }
+        const onListing = await rotateWithFakeStorage({ id: "img1" }, { member, property: agencyListing("u-other") })
+        assert.equal(onListing.outcome, "ok")
+        assert.deepEqual(onListing.removed, agencyKeys)
+        const beforeSaving = await rotateWithFakeStorage(agencyImage, { member })
+        assert.equal(beforeSaving.outcome, "ok")
+        const { outcome, removed } = await deleteAs({ member })
+        assert.equal(outcome, "ok")
+        assert.ok(removed.length > 0 && removed.every(key => key.startsWith("uploads/agency-a1/img1/")))
+    })
+}
+
+test("an active agent cannot rotate a photo of another agency's listing, even one they created", async () => {
+    const member = { ...ACTIVE_AGENT, agencyId: "a2" }
+    const result = await rotateWithFakeStorage({ id: "img1" }, { member, property: agencyListing("u1") })
+    assert.equal(result.outcome, 403)
+    assertNothingChanged(result)
+})
+
+test("a private seller rotates and deletes the own photos, before and after the listing is saved", async () => {
+    const originalKey = "uploads/user-u1/img1/v1/original-x.jpg"
+    const image = { id: "img1", originalKey, s3Urls: [originalKey] }
+    const seller = { role: "CLIENT", member: null }
+    const property = { ...noAgencyProperty([image]), createdBy: "u1" }
+    const saved = await rotateWithFakeStorage({ id: "img1" }, { ...seller, property })
+    assert.equal(saved.outcome, "ok")
+    assert.deepEqual(saved.removed, [originalKey])
+    const unsaved = await rotateWithFakeStorage(image, seller)
+    assert.equal(unsaved.outcome, "ok")
+    assert.deepEqual(unsaved.removed, [originalKey])
+    const { outcome, removed } = await deleteAs({ member: null }, { role: "CLIENT" })
+    assert.equal(outcome, "ok")
+    assert.ok(removed.length > 0 && removed.every(key => key.startsWith("uploads/user-u1/img1/")))
+})
+
+test("a private seller cannot rotate a photo of someone else's private listing", async () => {
+    const originalKey = "uploads/user-u-owner/img1/v1/original-x.jpg"
+    const property = noAgencyProperty([{ id: "img1", originalKey, s3Urls: [originalKey] }])
+    const result = await rotateWithFakeStorage({ id: "img1" }, { role: "CLIENT", member: null, property })
+    assert.equal(result.outcome, 403)
+    assertNothingChanged(result)
+})
+
+test("an Imotko admin rotates and deletes photos without an active seat in the agency", async () => {
+    const admin = { role: "ADMIN", userId: "u-admin" }
+    const onListing = await rotateWithFakeStorage({ id: "img1" }, { ...admin, property: agencyListing("u-other") })
+    assert.equal(onListing.outcome, "ok")
+    assert.deepEqual(onListing.removed, agencyKeys)
+    const viewerSeat = { member: { agencyId: "a1", role: "viewer", status: "active" } }
+    assert.equal((await rotateWithFakeStorage(agencyImage, { ...admin, ...viewerSeat })).outcome, "ok")
+    assert.equal((await deleteAs(viewerSeat, { role: "ADMIN" })).outcome, "ok")
 })
 
 test("the shared guard refuses another agency's key", async () => {

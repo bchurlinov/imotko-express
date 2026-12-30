@@ -1,7 +1,7 @@
 import { Router } from "express"
 import { body, param, query } from "express-validator"
 import { validateRequest } from "#middlewares/validate_request.js"
-import { resolveChatViewer, requireChatParticipant } from "#middlewares/resolveChatViewer.js"
+import { resolveChatViewer, requireChatParticipant, requireMessageSender } from "#middlewares/resolveChatViewer.js"
 import {
     blockConversationController,
     chatContextController,
@@ -92,7 +92,8 @@ router.post(
     "/messages/:messageId/push",
     [id("messageId")],
     validateRequest,
-    requireChatParticipant,
+    // SELLER(IMO-2): admins answer buyers as Imotko, and without this their replies sent no push.
+    requireMessageSender,
     handle(requestMessagePushController)
 )
 router.patch(

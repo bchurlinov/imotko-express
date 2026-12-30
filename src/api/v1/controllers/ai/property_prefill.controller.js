@@ -1,11 +1,13 @@
 import createError from "http-errors"
 import { PrefillTimeoutError } from "#shared/ai/property_prefill/extract.js"
 import { parsePrefillBody } from "#services/ai/property_prefill_input.js"
+import { asyncHandler } from "#utils/helpers/async_handler.js"
 
 // Never logs the pasted text or extracted values (spec §3.1): ids, counts and duration only.
-export const createPropertyPrefillController =
-    ({ extract }) =>
-    async (req, res, next) => {
+// RELIABILITY(API-03): the body is read before the try below, so an error there reached nobody and shut the whole API down
+// (app.js does that on an unhandled rejection). asyncHandler passes it to the error middleware, which answers.
+export const createPropertyPrefillController = ({ extract }) =>
+    asyncHandler(async (req, res, next) => {
         const input = parsePrefillBody(req.body)
         if (!input) return next(createError(400, "validationFailed"))
 
@@ -46,4 +48,4 @@ export const createPropertyPrefillController =
         } finally {
             res.off("close", onClose)
         }
-    }
+    })

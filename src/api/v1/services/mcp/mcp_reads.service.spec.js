@@ -162,6 +162,7 @@ test("searchAgencies filters by name, status and plan, and flattens the listing 
     })
     const result = await reads.searchAgencies({ query: "del", plan: "PREMIUM" })
     assert.deepEqual(argsOf("agency", "findMany").where, {
+        id: { not: "imotko-seller" },
         status: "APPROVED",
         plan: "PREMIUM",
         name: { contains: "del", mode: "insensitive" },
@@ -345,7 +346,9 @@ test("admin stats count each queue and total with the right filter", async () =>
     const stats = await reads.getAdminStats()
     const filters = model => callsTo(model, "count").map(call => call.args.where)
     assert.deepEqual(filters("message"), [{ status: "PENDING_REVIEW" }])
-    assert.deepEqual(filters("agency"), [{ status: "PENDING" }])
+    // The Imotko seller is not an agency customer, so it is in no agency number.
+    assert.deepEqual(filters("agency"), [{ status: "PENDING", id: { not: "imotko-seller" } }])
+    assert.deepEqual(callsTo("agency", "groupBy")[0].args.where, { status: "APPROVED", id: { not: "imotko-seller" } })
     assert.deepEqual(filters("agencyReview"), [{ approved: false }])
     assert.deepEqual(filters("propertyReport"), [{ resolvedAt: null }])
     for (const where of [{ status: "PENDING" }, { status: "PUBLISHED" }, { featured: true }]) {

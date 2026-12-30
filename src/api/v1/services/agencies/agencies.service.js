@@ -1,6 +1,7 @@
 import { AgencyApprovalStatus } from "#generated/prisma/enums.ts"
 import prisma from "#database/client.js"
 import { HIDDEN_AGENCY_IDS, isHiddenAgency } from "#config/hiddenAgencies.config.js"
+import { IMOTKO_SELLER_AGENCY_ID } from "#config/imotkoSeller.config.js"
 
 /**
  *  @typedef {import('#types/api.js').ApiResponse} ApiResponse
@@ -77,7 +78,9 @@ export const getAgenciesService = async (params = {}) => {
         const queryParams = {
             where: {
                 status: AgencyApprovalStatus.APPROVED,
-                ...(HIDDEN_AGENCY_IDS.length ? { id: { notIn: HIDDEN_AGENCY_IDS } } : {}),
+                // SELLER(IMO-2): Imotko sells the listings its admins post, but it is not an agency. The app and the
+                // agency sites would show it as one more agency. Its own page (getAgencyService) keeps working.
+                id: { notIn: [...HIDDEN_AGENCY_IDS, IMOTKO_SELLER_AGENCY_ID] },
             },
             omit: INTERNAL_AGENCY_FIELDS,
             take: limit,

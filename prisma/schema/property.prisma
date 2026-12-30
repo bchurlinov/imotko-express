@@ -101,6 +101,10 @@ model Property {
   createdByMember               AgencyMember?              @relation(fields: [createdByMemberId], references: [id])
   clientId                      String?
   client                        Client?                    @relation("ClientListings", fields: [clientId], references: [id], onDelete: Restrict)
+  // SELLER(IMO-1): who owns a listing that Imotko posted. Admin pages only: both Prisma clients omit it by default,
+  // because many queries return the whole row and would leak the link to the public site and the app.
+  outreachOwnerId               String?
+  outreachOwner                 OutreachOwner?             @relation(fields: [outreachOwnerId], references: [id], onDelete: SetNull)
   updatedAt                     DateTime                   @default(now()) @db.Timestamptz(3)
   attributes                    Json?
   yearBuilt                     DateTime?
@@ -176,6 +180,7 @@ model Property {
   @@index([renterId])
   @@index([createdByMemberId])
   @@index([clientId, listingType, status])
+  @@index([outreachOwnerId])
   @@index([clientId, status, firstPublishedAt])
   @@index([bumpedAt])
   @@index([featured])

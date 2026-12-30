@@ -1,5 +1,6 @@
 import { PrismaClient } from "#generated/prisma/client.ts"
 import { PrismaPg } from "@prisma/adapter-pg"
+import { PRIVATE_FIELDS } from "./private_fields.js"
 
 const adapter = new PrismaPg({
     connectionString: process.env.DATABASE_URL,
@@ -14,19 +15,7 @@ const prisma = new PrismaClient({
         { emit: "stdout", level: "error" },
         { emit: "stdout", level: "warn" },
     ],
-    omit: {
-        user: {
-            accessToken: true,
-            refreshToken: true,
-            ipAddress: true,
-            hashedPassword: true,
-        },
-        // Auto-approval internals: never part of an API response. The worker selects them explicitly.
-        property: {
-            contentUpdatedAt: true,
-            aiReview: true,
-        },
-    },
+    omit: PRIVATE_FIELDS,
 })
 
 export default prisma

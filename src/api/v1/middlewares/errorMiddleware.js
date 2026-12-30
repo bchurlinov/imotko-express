@@ -73,6 +73,11 @@ export const errorMiddleware = async (error, req, res, next) => {
         ].join(" ")
     })(req, res, () => {})
 
+    // RELIABILITY(API-04): an error that comes after the answer has started cannot be answered again. Trying threw "headers
+    // already sent" inside this async function, where Express does not catch it, and app.js then shut the whole API down.
+    // A finished answer is left alone. An unfinished one goes to Express, which closes the connection so nobody waits for the rest.
+    if (res.headersSent) return res.writableEnded ? undefined : next(error)
+
     // Return the standardized error response
     res.status(status).json({
         status,

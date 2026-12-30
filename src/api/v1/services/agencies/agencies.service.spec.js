@@ -23,3 +23,13 @@ test("the list limit has a default and a maximum", async () => {
     for (const limit of [undefined, "6", "999999", "-5", "abc"]) await getAgenciesService({ limit })
     assert.deepEqual(takes, [50, 6, 200, 50, 50])
 })
+
+test("the Imotko seller is not in the agency list, but its own page still opens", async () => {
+    let listed
+    prisma.agency.findMany = async query => (listed = query) && []
+    prisma.agency.findUnique = async () => ({ id: "imotko-seller" })
+    await getAgenciesService({})
+    assert.ok(listed.where.id.notIn.includes("imotko-seller"))
+    assert.ok(listed.where.id.notIn.includes("cms1rl5jy000g04jvt07flhf7"))
+    assert.equal((await getAgencyService("imotko-seller")).data.id, "imotko-seller")
+})

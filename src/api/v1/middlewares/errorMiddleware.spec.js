@@ -13,6 +13,14 @@ const startApp = async () => {
         await new Promise(resolve => setImmediate(resolve))
         next(createError(400, "Invalid body", { errors: [{ path: "price" }] }))
     })
+    app.get("/late", (req, res, next) => {
+        res.json({ ok: true })
+        next(new Error("failed after the answer"))
+    })
+    app.get("/half", (req, res, next) => {
+        res.write("first part")
+        next(new Error("failed halfway"))
+    })
     app.use(errorMiddleware)
     const server = await new Promise(resolve => {
         const listening = app.listen(0, "127.0.0.1", () => resolve(listening))
@@ -43,6 +51,52 @@ test("answers errors on requests whose JSON body was already read", async t => {
             message: "Invalid body",
             errors: [{ path: "price" }],
         })
+    } finally {
+        await app.close()
+    }
+})
+
+const withUnhandled = async run => {
+    const unhandled = []
+    const record = error => unhandled.push(error?.code ?? error?.message ?? String(error))
+    process.on("unhandledRejection", record)
+    try {
+        await run()
+        await new Promise(resolve => setTimeout(resolve, 50))
+    } finally {
+        process.off("unhandledRejection", record)
+    }
+    return unhandled
+}
+
+test("an error after the answer was sent is logged and changes nothing", async t => {
+    silenceLogging(t)
+    const app = await startApp()
+    try {
+        const unhandled = await withUnhandled(async () => {
+            const response = await fetch(`${app.baseUrl}/late`, { signal: AbortSignal.timeout(3000) })
+            assert.equal(response.status, 200)
+            assert.deepEqual(await response.json(), { ok: true })
+        })
+        assert.deepEqual(unhandled, [])
+        const logged = fs.promises.appendFile.mock.calls.map(call => call.arguments[1])
+        assert.equal(logged.length, 1)
+        assert.match(logged[0], /failed after the answer/)
+    } finally {
+        await app.close()
+    }
+})
+
+test("an error halfway through an answer closes the connection", async t => {
+    silenceLogging(t)
+    const app = await startApp()
+    try {
+        const unhandled = await withUnhandled(async () => {
+            const response = await fetch(`${app.baseUrl}/half`, { signal: AbortSignal.timeout(1000) })
+            // "terminated" is the closed connection; a TimeoutError would mean the caller was left waiting.
+            await assert.rejects(response.text(), { name: "TypeError" })
+        })
+        assert.deepEqual(unhandled, [])
     } finally {
         await app.close()
     }

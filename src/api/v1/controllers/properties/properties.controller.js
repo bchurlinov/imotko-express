@@ -25,7 +25,10 @@ export const getPropertiesController = asyncHandler(async (req, res) => {
  * @param {import('express').NextFunction} next - Express next function
  * @returns {Promise<void>}
  */
-export const getPropertyByIdController = async (req, res) => {
+// RELIABILITY(API-02): this handler had no asyncHandler, here or on its route, and Express 4 does not catch errors from async
+// handlers. Any database error here got no answer and shut the whole API down (app.js does that on an unhandled rejection).
+// The page is public, so one signed-out request with an id the database rejects, such as /properties/x%00, was enough.
+export const getPropertyByIdController = asyncHandler(async (req, res) => {
     const property = await getPropertyService(
         req.params.id,
         {
@@ -35,4 +38,4 @@ export const getPropertyByIdController = async (req, res) => {
         { capabilities: req.capabilities, viewerSupabaseUserId: req.viewerSupabaseUserId }
     )
     return res.status(200).json(property)
-}
+})

@@ -117,7 +117,14 @@ export const rotateImageController = async (req, res) => {
             }
         }
 
-        if (!propertyId && !hasScopedImageOwnership({ image: currentImage, scope: storageContext.scope })) {
+        // SECURITY(R2-12): a rotation deletes the old files, so without a listing to check, the caller must also be allowed
+        // to change files in that folder (this used to let viewers and suspended members through). With a propertyId,
+        // userCanMutateProperty above has already checked it.
+        const mayEditFolder = storageContext.canEditFiles || req.chatUser.role === UserRole.ADMIN
+        if (
+            !propertyId &&
+            (!mayEditFolder || !hasScopedImageOwnership({ image: currentImage, scope: storageContext.scope }))
+        ) {
             fail(403, "unauthorized")
         }
 
@@ -174,7 +181,11 @@ export const rotateImageController = async (req, res) => {
 // SECURITY(F-05): the caller names an image id, never a storage key; only the caller's own scope folder is removed.
 export const deleteImageController = async (req, res) => {
     if (!req.params.id) fail(400, "somethingWentWrong")
-    const { scope } = await getImageStorageScope(req.chatViewer.userId)
+    const { scope, canEditFiles } = await getImageStorageScope(req.chatViewer.userId)
+    // SECURITY(R2-12): belonging to the agency was enough, so a viewer or a suspended member could delete its photos and logo
+    // for good. The route lets only client accounts in today; without this check, opening it to agencies brings that back.
+    if (!canEditFiles && req.chatUser.role !== UserRole.ADMIN) fail(403, "unauthorized")
+
     const imageFolder = `uploads/${scope}/${sanitizeStorageSegment(req.params.id)}`
     const bucket = supabaseAdmin.storage.from(PROPERTY_IMAGE_BUCKET)
 

@@ -121,7 +121,7 @@ export async function startPropertyAiWorker({
                             where,
                             orderBy: { updatedAt: "asc" },
                             take,
-                            select: { id: true, updatedAt: true, contentUpdatedAt: true },
+                            select: { id: true, agencyId: true, updatedAt: true, contentUpdatedAt: true },
                         }),
                     enqueue: enqueuePropertyAi,
                     findApprovable: ({ where, take }) =>

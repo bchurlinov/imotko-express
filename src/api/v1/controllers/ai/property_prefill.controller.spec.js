@@ -35,6 +35,26 @@ test("invalid body → 400 without calling the LLM", async () => {
     assert.equal(called, false)
 })
 
+test("an inherited context key → 400 instead of an error nobody catches", async () => {
+    const body = { text, locale: "mk", context: JSON.parse('{"toString": "flat"}') }
+    const { nextArg } = await call(async () => ({}), body)
+    assert.equal(nextArg.status, 400)
+    assert.equal(nextArg.message, "validationFailed")
+})
+
+test("an error before the AI call goes to the error handler", async () => {
+    const failure = new Error("could not read the body")
+    const req = {
+        actor: { kind: "agency", userId: "u1" },
+        get body() {
+            throw failure
+        },
+    }
+    let nextArg
+    await createPropertyPrefillController({ extract: async () => ({}) })(req, fakeRes(), arg => (nextArg = arg))
+    assert.equal(nextArg, failure)
+})
+
 test("timeout → 504 aiPrefillTimeout", async () => {
     const { nextArg } = await call(async () => Promise.reject(new PrefillTimeoutError()))
     assert.equal(nextArg.status, 504)

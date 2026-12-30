@@ -1,5 +1,6 @@
 import { MessageKind, MessageStatus, UserRole } from "#generated/prisma/enums.ts"
 import prisma from "#database/client.js"
+import { isImotkoSellerId } from "#config/imotkoSeller.config.js"
 import { resolveClientCapabilities } from "#middlewares/client_capabilities.js"
 import { inboxParticipantWhere } from "./chat_policy.js"
 import { isConversationKindVisible } from "./chat_visibility.js"
@@ -184,9 +185,14 @@ export const requestMessagePush = async ({ messageId, viewer, now = new Date(), 
             status: true,
             senderUserId: true,
             deliveredAt: true,
+            senderParticipant: { select: { agencyId: true } },
         },
     })
     if (!message || message.senderUserId !== viewer?.userId) throw new ChatError(CHAT_ERRORS.MESSAGE_NOT_FOUND, 404)
+    // SELLER(IMO-2): an admin writes to buyers only as the Imotko seller. Platform chats still send no push.
+    if (viewer.type === "admin" && !isImotkoSellerId(message.senderParticipant?.agencyId)) {
+        throw new ChatError(CHAT_ERRORS.MESSAGE_NOT_FOUND, 404)
+    }
 
     const elapsedMs = message.deliveredAt
         ? now.getTime() - new Date(message.deliveredAt).getTime()

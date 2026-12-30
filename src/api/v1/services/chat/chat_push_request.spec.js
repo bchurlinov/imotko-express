@@ -4,6 +4,7 @@ import { MessageKind, MessageStatus } from "#generated/prisma/enums.ts"
 import { CHAT_ERRORS } from "./chat_constants.js"
 import { ChatError } from "./chat_error.js"
 import { requestMessagePush } from "./chat_push.service.js"
+import { requireMessageSender } from "#middlewares/resolveChatViewer.js"
 
 const now = new Date("2026-09-30T12:00:00.000Z")
 const viewer = { type: "agency", userId: "agency-user" }
@@ -17,11 +18,11 @@ const deliveredMessage = overrides => ({
     ...overrides,
 })
 
-const request = async ({ message = deliveredMessage(), ticket = null } = {}) => {
+const request = async ({ message = deliveredMessage(), ticket = null, as = viewer } = {}) => {
     const queued = []
     const result = await requestMessagePush({
         messageId: "message-1",
-        viewer,
+        viewer: as,
         now,
         prismaClient: {
             message: { findUnique: async () => message },
@@ -65,4 +66,38 @@ test("skips stale messages and messages with an Expo ticket", async () => {
     const duplicate = await request({ ticket: { id: "ticket-1" } })
     assert.equal(duplicate.result, false)
     assert.deepEqual(duplicate.queued, [])
+})
+
+const admin = { type: "admin", userId: "admin-1" }
+const sentBy = (senderUserId, agencyId) => deliveredMessage({ senderUserId, senderParticipant: { agencyId } })
+
+test("an admin can push their own message as the Imotko seller", async () => {
+    const { result, queued } = await request({ as: admin, message: sentBy("admin-1", "imotko-seller") })
+    assert.equal(result, true)
+    assert.deepEqual(queued, ["message-1"])
+})
+
+test("an admin cannot push in any other conversation, or for another admin's message", async () => {
+    for (const message of [
+        sentBy("admin-1", "agency_1"),
+        sentBy("admin-1", null),
+        deliveredMessage({ senderUserId: "admin-1", senderParticipant: null }),
+        sentBy("admin-2", "imotko-seller"),
+    ]) {
+        await assert.rejects(
+            request({ as: admin, message }),
+            error => error.code === CHAT_ERRORS.MESSAGE_NOT_FOUND && error.status === 404
+        )
+    }
+})
+
+test("the push route lets in clients, agencies and admins only", () => {
+    const outcome = chatViewer => {
+        let error = null
+        requireMessageSender({ chatViewer }, {}, value => (error = value ?? null))
+        return error?.status ?? "passed"
+    }
+    for (const type of ["client", "agency", "admin"]) assert.equal(outcome({ type }), "passed")
+    assert.equal(outcome({ type: "guest" }), 403)
+    assert.equal(outcome(null), 403)
 })

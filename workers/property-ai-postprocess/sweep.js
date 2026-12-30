@@ -1,3 +1,4 @@
+import { IMOTKO_SELLER_AGENCY_ID, isImotkoSellerId } from "#config/imotkoSeller.config.js"
 import { contentBaselineMs } from "#shared/ai/content_revision.js"
 
 export const SWEEP_JOB_NAME = "sweep"
@@ -12,12 +13,16 @@ export const SWEEP_LIMIT = 50
  * Prisma filter for listings the AI step never finished: still PENDING for 15+ minutes (the first job or its
  * retries are not expected to take longer), but younger than 7 days so old failures are not retried forever.
  *
+ * SELLER(IMO-11): Imotko's own listings go live before the AI step. The sweep looked only at listings waiting for
+ * approval, so when their first job was skipped (a photo rotated meanwhile) or never queued, they stayed in
+ * Macedonian for good.
+ *
  * @param {Date} now
  * @returns {object}
  */
 export const buildSweepWhere = now => ({
     aiStatus: "PENDING",
-    status: "PENDING",
+    OR: [{ status: "PENDING" }, { status: "PUBLISHED", agencyId: IMOTKO_SELLER_AGENCY_ID }],
     updatedAt: recentlyIdle(now),
 })
 
@@ -50,8 +55,8 @@ const reviewedThisContent = row =>
  * re-sends the approvals that never landed.
  *
  * @param {object} deps
- * @param {(query: { where: object, take: number }) => Promise<{ id: string, updatedAt: Date, contentUpdatedAt?: Date }[]>} deps.findStuck
- * @param {(request: { propertyId: string, baselineUpdatedAt: number, orderPhotos: boolean }) => Promise<unknown>} deps.enqueue
+ * @param {(query: { where: object, take: number }) => Promise<{ id: string, agencyId?: string | null, updatedAt: Date, contentUpdatedAt?: Date }[]>} deps.findStuck
+ * @param {(request: { propertyId: string, baselineUpdatedAt: number, orderPhotos: boolean, review?: false }) => Promise<unknown>} deps.enqueue
  * @param {(query: { where: object, take: number }) =>
  *   Promise<{ id: string, contentUpdatedAt: Date | null, aiReview: object }[]>} [deps.findApprovable]
  * @param {(request: { propertyId: string, contentUpdatedAt: number }) => Promise<string>} [deps.requestApproval]
@@ -65,7 +70,13 @@ export async function runSweep({ findStuck, enqueue, findApprovable, requestAppr
     let count = 0
     for (const row of rows) {
         try {
-            await enqueue({ propertyId: row.id, baselineUpdatedAt: contentBaselineMs(row), orderPhotos: false })
+            await enqueue({
+                propertyId: row.id,
+                baselineUpdatedAt: contentBaselineMs(row),
+                orderPhotos: false,
+                // SELLER(IMO-11): an admin posted it, so there is nothing to review
+                ...(isImotkoSellerId(row.agencyId) ? { review: false } : {}),
+            })
             count += 1
         } catch (error) {
             // Name only: the message could carry request data

@@ -1,4 +1,5 @@
 import { AgencyApprovalStatus, MessageStatus, PropertyStatus } from "#generated/prisma/enums.ts"
+import { NOT_IMOTKO_SELLER } from "#config/imotkoSeller.config.js"
 import { stripContactDetails } from "#shared/property_rules/contact_details.js"
 import { findLocationValues, toLocationLabel, toStoredLocationNames } from "./locations.js"
 
@@ -204,7 +205,7 @@ export const createMcpReads = ({ db, now = () => new Date() }) => {
     const searchAgencies = ({ query, status = AgencyApprovalStatus.APPROVED, plan, page, limit } = {}) =>
         paged({
             model: db.agency,
-            where: withoutUndefined({ status, plan, name: containsText(query) }),
+            where: withoutUndefined({ id: NOT_IMOTKO_SELLER, status, plan, name: containsText(query) }),
             select: AGENCY_ROW_SELECT,
             toRow: toAgencyRow,
             page,
@@ -259,7 +260,8 @@ export const createMcpReads = ({ db, now = () => new Date() }) => {
             agencyPlans,
         ] = await Promise.all([
             db.property.count({ where: { status: PropertyStatus.PENDING } }),
-            db.agency.count({ where: { status: AgencyApprovalStatus.PENDING } }),
+            // SELLER(IMO-2): the Imotko seller row is not a customer, so it is left out of the agency numbers.
+            db.agency.count({ where: { status: AgencyApprovalStatus.PENDING, id: NOT_IMOTKO_SELLER } }),
             db.message.count({ where: { status: MessageStatus.PENDING_REVIEW } }),
             db.agencyReview.count({ where: { approved: false } }),
             db.propertyReport.count({ where: { resolvedAt: null } }),
@@ -273,7 +275,7 @@ export const createMcpReads = ({ db, now = () => new Date() }) => {
             db.lead.count({ where: { isActive: true } }),
             db.agency.groupBy({
                 by: ["plan"],
-                where: { status: AgencyApprovalStatus.APPROVED },
+                where: { status: AgencyApprovalStatus.APPROVED, id: NOT_IMOTKO_SELLER },
                 _count: { _all: true },
             }),
         ])

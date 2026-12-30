@@ -25,3 +25,11 @@ test("rejects bad lengths, locales and enum hints", () => {
 test("drops null context hints", () => {
     assert.deepEqual(parsePrefillBody({ text, locale: "mk", context: { type: null } }).context, {})
 })
+
+test("rejects context keys that every object inherits", () => {
+    for (const key of ["toString", "constructor", "hasOwnProperty", "__proto__"]) {
+        // Parsed from JSON like a real request, so "__proto__" is an ordinary key.
+        const context = JSON.parse(`{"${key}": "flat"}`)
+        assert.equal(parsePrefillBody({ text, locale: "mk", context }), null, key)
+    }
+})

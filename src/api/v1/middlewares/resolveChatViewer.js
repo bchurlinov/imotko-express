@@ -35,3 +35,9 @@ export const requireChatAdmin = (req, res, next) => {
     if (req.chatViewer?.type === "admin") return next()
     return next(new ChatError(CHAT_ERRORS.FORBIDDEN, 403))
 }
+
+// Who may ask for the push of a message they sent. The service then checks the message itself.
+export const requireMessageSender = (req, res, next) => {
+    if (req.chatViewer?.type === "admin") return next()
+    return requireChatParticipant(req, res, next)
+}

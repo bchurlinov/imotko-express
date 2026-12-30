@@ -296,6 +296,15 @@ export const PropertySchema = yup.object().shape({
         }),
     propertyOwner: yup.string().nullable(),
     propertyRenter: yup.string().nullable(),
+    // The owner of a listing Imotko posts for someone without an account. Only the admin's Imotko form passes
+    // `{ context: { requiresOutreachOwner: true } }`.
+    outreachOwnerId: yup
+        .string()
+        .nullable()
+        .when("$requiresOutreachOwner", {
+            is: true,
+            then: schema => schema.required("ownerRequired"),
+        }),
     externalId: yup.string().nullable(),
 })
 

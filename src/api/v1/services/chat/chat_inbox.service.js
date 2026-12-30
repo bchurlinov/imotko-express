@@ -12,6 +12,7 @@ import { canRemoveConversation, inboxParticipantWhere, visibleMessageWhere } fro
 import { CHAT_PERMISSION, hasChatPermission } from "./chat_permissions.js"
 import { chatSystemEventText } from "./chat_locales.js"
 import { LEGACY_CAPABILITIES } from "#config/client_capabilities.js"
+import { isImotkoSellerId } from "#config/imotkoSeller.config.js"
 import { isConversationKindVisible, withoutHiddenProperty } from "./chat_visibility.js"
 import { counterpartTypeFor } from "#shared/chat/counterpart_type.js"
 
@@ -176,6 +177,8 @@ const senderLabel = (message, participants) => {
     const participant = participants.find(item => item.id === message.senderParticipantId)
     if (!participant) return null
     if (isPersonSide(participant)) return participant.displayName
+    // SELLER(IMO-2): admins answer for Imotko. The agency rule below would show the admin's own name to the buyer.
+    if (isImotkoSellerId(participant.agencyId)) return participant.displayName
     const member = message.senderUser ? fullName(message.senderUser) : ""
     return member ? `${member} · ${participant.displayName}` : participant.displayName
 }

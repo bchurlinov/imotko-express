@@ -1,7 +1,8 @@
 // COPIED FROM imotko/src/lib/property_image_storage.js by scripts/export_property_rules.mjs — do not edit here.
 // Change the web file, then re-run the script (design D §3).
 import { v4 as uuidv4 } from "uuid"
-import { UserRole } from "#generated/prisma/enums.ts"
+import { AgencyMemberStatus, UserRole } from "#generated/prisma/enums.ts"
+import { PERMISSION, hasPermission } from "./agency_member_permissions.js"
 import prisma from "#database/client.js"
 import sharp from "sharp"
 import { createHash } from "node:crypto"
@@ -121,6 +122,10 @@ const encodeImageBuffer = async (
     return sharpInstance.jpeg({ quality }).toBuffer()
 }
 
+// SECURITY(R2-12): `canEditFiles` says whether this user may CHANGE or DELETE files in the returned folder. The folder alone
+// was used as the permission, so viewers and suspended, inactive or removed members could delete the agency's photos.
+// In an agency folder it takes an active member who may edit listings; without an agency the folder is the user's own.
+// Check it before every delete or rotation: the storage client skips all other rules.
 const getImageStorageScope = async userId => {
     const agencyMember = await prisma.agencyMember.findUnique({
         where: {
@@ -128,6 +133,8 @@ const getImageStorageScope = async userId => {
         },
         select: {
             agencyId: true,
+            role: true,
+            status: true,
         },
     })
 
@@ -135,6 +142,9 @@ const getImageStorageScope = async userId => {
         return {
             agencyId: agencyMember.agencyId,
             scope: getImageStorageScopeKey({ agencyId: agencyMember.agencyId }),
+            canEditFiles:
+                agencyMember.status === AgencyMemberStatus.active &&
+                hasPermission(agencyMember.role, PERMISSION.WRITE_PROPERTIES),
         }
     }
 
@@ -151,12 +161,15 @@ const getImageStorageScope = async userId => {
         return {
             agencyId: user.agencyId,
             scope: getImageStorageScopeKey({ agencyId: user.agencyId }),
+            // Linked to an agency but no member row: not a member (any more). Owners always have a member row.
+            canEditFiles: false,
         }
     }
 
     return {
         agencyId: null,
         scope: getImageStorageScopeKey({ userId }),
+        canEditFiles: true,
     }
 }
 
@@ -342,7 +355,6 @@ const getOwnedImagePrefix = ({ scope, imageId }) => `uploads/${scope}/${sanitize
 const hasScopedImageOwnership = ({ image, scope }) => {
     const prefix = getOwnedImagePrefix({ scope, imageId: image?.id })
     const storageKeys = [image?.originalKey, ...(image?.s3Urls || [])].filter(Boolean)
-
     const isInsideFolder = storageKey =>
         typeof storageKey === "string" && storageKey.startsWith(prefix) && !/\.\.|%/.test(storageKey)
 
@@ -394,6 +406,13 @@ const getImageFileKeys = image => {
     return storedKeys.length > 0 ? storedKeys : getLegacyStorageKeys(image)
 }
 
+// Every stored file of a property: photos and floor plans, including older images that only record public URLs.
+const getPropertyImageStorageKeys = (property = {}) => {
+    const images = [property?.photos, property?.propertyPlan].flatMap(pool => (Array.isArray(pool) ? pool : []))
+
+    return [...new Set(images.flatMap(image => getImageFileKeys(image)))]
+}
+
 const getImageLargeKey = (image = {}) => {
     if (!Array.isArray(image?.s3Urls)) return undefined
 
@@ -436,12 +455,13 @@ const userCanMutateProperty = async ({ userId, userRole, propertyId }) => {
 
     if (!property) return { property: null, allowed: false }
     if (userRole === UserRole.ADMIN) return { property, allowed: true }
-    if (property.createdBy === userId) return { property, allowed: true }
 
-    const { agencyId } = await getImageStorageScope(userId)
-    if (agencyId && property.agencyId && agencyId === property.agencyId) return { property, allowed: true }
+    // SECURITY(R2-12): "created by me" only counts for private listings. It used to win for agency listings too, so an
+    // agent who had left or been suspended could still change the photos of listings they once added.
+    if (!property.agencyId) return { property, allowed: property.createdBy === userId }
 
-    return { property, allowed: false }
+    const { agencyId, canEditFiles } = await getImageStorageScope(userId)
+    return { property, allowed: canEditFiles && agencyId === property.agencyId }
 }
 
 export {
@@ -455,6 +475,7 @@ export {
     getImageStorageScopeKey,
     getStorageKeyFromPublicUrl,
     getImageFileKeys,
+    getPropertyImageStorageKeys,
     isMatchingPropertyImage,
     getPropertyImagePool,
     areImagesOwnedOrUnchanged,
